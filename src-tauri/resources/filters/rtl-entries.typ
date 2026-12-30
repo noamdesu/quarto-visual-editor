@@ -15,7 +15,7 @@
 #let strong-dir(s) = {
   for c in s.clusters() {
     if c.match(regex("\\p{L}")) != none {
-      if c.match(regex("[\\p{Hebrew}\\p{Arabic}]")) != none { return rtl }
+      if c.match(regex("[\\p{Hebrew}\\p{scx=Arabic}]")) != none { return rtl }
       return ltr
     }
   }

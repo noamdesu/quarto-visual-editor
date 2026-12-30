@@ -1,7 +1,7 @@
 # quarto-visual-editor
 A visual editor for Quarto documents targeting qualitative and mixed-methods scholars. RTL-first, citation-centric, Typst-backed PDF output. MIT licensed.
 
-**Status:** M1 in progress. It checks your environment, opens `.qmd` files, and lets you edit them, changing only the lines you touch. Plain paragraphs are edited as text. Everything else is a raw block, edited as its source, with a warning if it is broken. Every edit can be undone and redone. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
+**Status:** M1 in progress. It checks your environment, opens `.qmd` files, and lets you edit them, changing only the lines you touch. Plain paragraphs are edited as text. Everything else is a raw block, edited as its source, with a warning if it is broken. Every edit can be undone and redone. Each paragraph takes its direction from its first letter, unless the file sets one. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
 
 ## Set up (Fedora container)
 

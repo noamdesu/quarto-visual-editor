@@ -205,11 +205,12 @@ export interface ProseLine extends Line {
   /** Whether it opens or closes a div. */
   fence: boolean;
   heading: boolean;
-  /** How much of it is quote and list markers. */
+  /** How much of it is quote and list markers, and a task's box. */
   marker: number;
 }
 
-const PROSE_LINE = new RegExp(String.raw`^(${NESTING})(?:(:{3,})[ \t]*([^:]*)|(#{1,6}[ \t])|)`);
+/** `[x]` after a list marker is a box to tick, not text. */
+const PROSE_LINE = new RegExp(String.raw`^(${NESTING}(?:(?<=[-+*.)][ \t]+)\[[ xX]\](?=[ \t]))?)(?:(:{3,})[ \t]*([^\s:].*)?|(#{1,6}[ \t])|)`);
 
 /** Parts the lines of a raw block that hold code, raw Typst or LaTeX from the rest. */
 export function splitCode(source: string): { prose: ProseLine[]; code: Line[] } {

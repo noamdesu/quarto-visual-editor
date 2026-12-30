@@ -36,20 +36,17 @@ pub fn open(path: &Path) -> io::Result<Opened> {
 /// document's. Without a project only the document's own folder counts, as in Quarto. A file
 /// that can't be read is left out: the document can be edited without it.
 fn project_metadata(path: &Path) -> Vec<String> {
-    let yaml = |folder: &Path, name: &str| {
-        let file = ["yml", "yaml"]
+    let find = |folder: &Path, name: &str| {
+        ["yml", "yaml"]
             .map(|extension| folder.join(format!("{name}.{extension}")))
             .into_iter()
-            .find(|file| file.is_file())?;
-        String::from_utf8(read(&file).ok()?).ok()
+            .find(|file| file.is_file())
     };
-    let is_project = |folder: &Path| {
-        ["_quarto.yml", "_quarto.yaml"]
-            .iter()
-            .any(|name| folder.join(name).is_file())
-    };
+    let yaml = |folder: &Path, name: &str| String::from_utf8(read(&find(folder, name)?).ok()?).ok();
     let folders: Vec<&Path> = path.ancestors().skip(1).collect();
-    let root = folders.iter().position(|folder| is_project(folder));
+    let root = folders
+        .iter()
+        .position(|folder| find(folder, "_quarto").is_some());
     let settings = root.and_then(|at| yaml(folders[at], "_quarto"));
     let inner = &folders[..folders.len().min(root.unwrap_or(0) + 1)];
     settings

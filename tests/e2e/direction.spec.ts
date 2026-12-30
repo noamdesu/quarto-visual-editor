@@ -108,6 +108,24 @@ for (const [language, script, word, height] of [['Hebrew', 'he', 'שלום', 1.7
     expect(await sides(page, 4)).toEqual([[`- ${word}`, 'rtl'], ['a. 12', 'ltr'], [`[^note]: ${word}`, 'rtl'], [`a. ${word}`, 'rtl']]);
   });
 
+  test(`attributes, spans and task boxes in raw blocks are read for what they are: ${language}`, async ({ page }) => {
+    await show(page, [
+      `::: {.callout-note title="${word} 1: x" dir="rtl"}`, 'English inside.', ':::', '', `## ${word} [English]{dir=ltr}`, '', `## English [${word}]{dir="rtl"}`, '',
+      `- [x] ${word}`, `- [X] ${word} [Smith!]{dir='ltr'} ${word}`, `- ^[@said1978 ${word}] ${word}`, '',
+    ].join('\n'));
+    expect((await sides(page)).map(([, side]) => side)).toEqual(['ltr', 'rtl', 'ltr']);
+    expect((await sides(page, 1))[0]![1]).toBe('rtl');
+    expect((await sides(page, 2))[0]![1]).toBe('ltr');
+    expect((await sides(page, 3)).map(([, side]) => side)).toEqual(['rtl', 'rtl', 'rtl']);
+    await expect(canvas(page).locator('pre bdi', { hasText: '[Smith!]' })).toHaveCSS('direction', 'ltr');
+  });
+
+  test(`a footnote runs the way its own text does: ${language}`, async ({ page }) => {
+    await show(page, `Smith^[@said1978 ${word}]\n\n${word}^[Smith ${word}]\n`);
+    await expect(paragraph(page).locator('bdi')).toHaveAttribute('dir', 'rtl');
+    await expect(paragraph(page, 1).locator('bdi')).toHaveAttribute('dir', 'ltr');
+  });
+
   test(`raw lines with no letters follow the document, and code stays left to right: ${language}`, async ({ page }) => {
     await show(page, `- 12\n\n{{< pagebreak >}}\n\n[@smith]: 12\n- @smith 12\n\n- Smith ${word}\n`, [`lang: ${script}`]);
     expect(await sides(page)).toEqual([['- 12', 'rtl']]);

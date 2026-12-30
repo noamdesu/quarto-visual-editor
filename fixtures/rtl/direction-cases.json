@@ -12,6 +12,7 @@
   { "name": "nothing to go on", "own": "auto", "container": null, "document": null, "runs": [], "expected": "ltr" },
   { "name": "Arabic-Indic digits are not strong", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "٢٠٢٤ Said" }], "expected": "ltr" },
   { "name": "the Arabic comma is not strong", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "، Said" }], "expected": "ltr" },
+  { "name": "the Arabic tatweel is a letter", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "ـ Said" }], "expected": "rtl" },
   { "name": "Cyrillic is strong", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "Саид שלום" }], "expected": "ltr" },
   { "name": "Latin with a transliteration mark is strong", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "Ḥasan حسن" }], "expected": "ltr" },
   { "name": "container wins over text", "own": "auto", "container": "ltr", "document": "rtl", "runs": [{ "kind": "text", "text": "פסקה" }], "expected": "ltr" },

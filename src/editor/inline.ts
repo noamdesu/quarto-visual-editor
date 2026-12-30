@@ -5,6 +5,8 @@
  * Follows Quarto 2, which is stricter than Pandoc: an unclosed `*`, `"`, `$` or `[` is an error there.
  */
 
+import { directionOf, explicitDirection, firstScript, type Direction } from './direction';
+
 export interface Part {
   /** What the editor shows: the character itself for an escape, `\n` for any line ending. */
   text: string;
@@ -60,6 +62,17 @@ function bracketed(construct: string): string {
     length += part.source.length;
   }
   return rest.slice(0, length);
+}
+
+/** The direction a construct has of its own, or null for one that runs the way the text around it does. */
+export function constructDirection(construct: string): Direction | 'auto' | null {
+  if (isCode(construct)) return 'ltr';
+  if (isCitation(construct)) return 'auto';
+  if (construct.startsWith('^[')) {
+    const script = firstScript(prose(construct.slice(2, -1)));
+    return script ? directionOf(script) : 'auto';
+  }
+  return explicitDirection(/\{[^{}]*\}$/.exec(construct)?.[0] ?? '');
 }
 
 const blank = (text: string) => text.replace(/\S/g, ' ');

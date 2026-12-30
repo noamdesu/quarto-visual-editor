@@ -27,11 +27,13 @@ export interface DirectionInput {
 /** The script a paragraph is written in, which sets its line height. `la` stands for every left-to-right one. */
 export type Script = 'he' | 'ar' | 'la';
 
+export const directionOf = (script: Script): Direction => (script === 'la' ? 'ltr' : 'rtl');
+
 /** Only letters decide: not digits, marks or punctuation. */
 export function firstScript(text: string): Script | null {
   const letter = /\p{L}/u.exec(text)?.[0];
   if (!letter) return null;
-  return /\p{Script=Hebrew}/u.test(letter) ? 'he' : /\p{Script=Arabic}/u.test(letter) ? 'ar' : 'la';
+  return /\p{Script=Hebrew}/u.test(letter) ? 'he' : /\p{Script_Extensions=Arabic}/u.test(letter) ? 'ar' : 'la';
 }
 
 export const scriptOf = (runs: InlineRun[]): Script | null =>
@@ -51,6 +53,6 @@ export function resolveDirection({ own, container, document, runs }: DirectionIn
   if (own !== 'auto') return own;
   if (container) return container;
   const script = scriptOf(runs);
-  if (script) return script === 'la' ? 'ltr' : 'rtl';
+  if (script) return directionOf(script);
   return document ?? 'ltr';
 }

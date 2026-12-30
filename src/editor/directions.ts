@@ -4,9 +4,9 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { splitCode, type ProseLine } from './blocks';
 import { explicitDirection, resolveDirection, scriptOf, type Direction, type InlineRun } from './direction';
+import { decorationsFrom } from './decorations';
 import { isRaw } from './document';
-import { isCitation, isCode, isNote, prose, readInline } from './inline';
-import { marksFrom } from './marks';
+import { constructDirection, isCitation, isCode, isNote, prose, readInline } from './inline';
 import { documentDefaults, type Defaults } from './metadata';
 
 function runOf(construct: string): InlineRun {
@@ -24,7 +24,10 @@ function paragraphAttributes(paragraph: ProseMirrorNode, defaults: Defaults) {
 }
 
 /** Offsets into a raw block. */
-interface Range { from: number; to: number; attributes: { nodeName: string; [name: string]: string } }
+interface Span { from: number; to: number }
+interface Range extends Span { attributes: { nodeName: string; [name: string]: string } }
+/** A construct in the prose of a raw block. */
+interface Construct extends Span { dir: Direction | 'auto' | null; code: boolean }
 
 /** Lines that follow each other with no blank one between them. A construct may run over several. */
 function paragraphs(lines: ProseLine[]): ProseLine[][] {
@@ -37,14 +40,17 @@ function paragraphs(lines: ProseLine[]): ProseLine[][] {
   return groups;
 }
 
-const isolate = (from: number, to: number, dir: Direction | 'auto'): Range => ({ from, to, attributes: { nodeName: 'bdi', dir } });
+const isolate = ({ from, to }: Span, dir: Direction | 'auto'): Range => ({ from, to, attributes: { nodeName: 'bdi', dir } });
 const HEADING_ATTRIBUTES = /\{[^{}]*\}(?=[ \t#]*$)/;
 
-function lineDirection(line: ProseLine, letters: string, code: Range[], document: Direction | null): Direction {
+function lineDirection(line: ProseLine, letters: string, constructs: Construct[], document: Direction | null): Direction {
   if (line.fence) return 'ltr';
+  const code = constructs.filter((construct) => construct.code);
   const rest = code.reduceRight((text, { from, to }) => text.slice(0, from - line.from) + text.slice(to - line.from), line.text);
   if (code.length && !rest.trim()) return 'ltr';
-  const heading = line.heading ? HEADING_ATTRIBUTES.exec(line.text) : null;
+  const last = line.heading ? HEADING_ATTRIBUTES.exec(line.text) : null;
+  // Attributes at the end of a link or a span belong to that.
+  const heading = last && !constructs.some(({ from, to }) => from <= line.from + last.index && line.from + last.index < to) ? last : null;
   const text = letters.slice(line.marker, heading?.index);
   return resolveDirection({
     own: (heading && explicitDirection(heading[0])) ?? 'auto', container: line.container, document, runs: [{ kind: 'text', text }],
@@ -54,28 +60,28 @@ function lineDirection(line: ProseLine, letters: string, code: Range[], document
 /** The code, math and citations in a block that also holds prose, set apart, and the direction of each of its lines. */
 function rawRanges(raw: ProseMirrorNode, document: Direction | null): Range[] {
   const { prose: lines, code } = splitCode(raw.textContent);
-  const ranges = code.map(({ from, to }) => isolate(from, to, 'ltr'));
+  const ranges = code.map((line) => isolate(line, 'ltr'));
   for (const group of paragraphs(lines)) {
     const source = group.map(({ text }) => text).join('\n');
     const start = group[0]!.from;
-    const apart: Range[] = [];
+    const constructs: Construct[] = [];
     let at = start;
     for (const { source: text, protected: construct } of readInline(source)) {
       const end = at + text.length;
-      const dir = !construct ? null : isCode(text) ? 'ltr' : isCitation(text) ? 'auto' : null;
-      if (dir) apart.push(isolate(at, end, dir));
+      if (construct) constructs.push({ from: at, to: end, dir: constructDirection(text), code: isCode(text) });
       at = end;
     }
     const letters = prose(source);
     for (const line of group) {
       // An isolate can't hold a line break, so each line of a construct gets its own.
-      const inside = apart.filter(({ from, to }) => from < line.to && to > line.from)
-        .map(({ from, to, attributes }) => ({ from: Math.max(from, line.from), to: Math.min(to, line.to), attributes }));
-      const dir = lineDirection(line, letters.slice(line.from - start, line.to - start), inside.filter(({ attributes }) => attributes.dir === 'ltr'), document);
+      const inside = constructs.filter(({ from, to }) => from < line.to && to > line.from)
+        .map((construct) => ({ ...construct, from: Math.max(construct.from, line.from), to: Math.min(construct.to, line.to) }));
+      const isolates = inside.flatMap((construct) => (construct.dir ? isolate(construct, construct.dir) : []));
+      const dir = lineDirection(line, letters.slice(line.from - start, line.to - start), inside, document);
       // The mark goes on what comes first in the line, around an isolate that starts there.
-      const first = inside[0];
+      const first = isolates[0];
       const to = !first ? line.to : first.from > line.from ? first.from : first.to;
-      ranges.push(...inside, { from: line.from, to, attributes: { nodeName: 'span', 'data-line': dir } });
+      ranges.push(...isolates, { from: line.from, to, attributes: { nodeName: 'span', 'data-line': dir } });
     }
   }
   return ranges.filter(({ from, to }) => from < to);
@@ -96,7 +102,7 @@ export const directions = Extension.create<{ projectMetadata: readonly string[] 
       known.set(node, value);
       return value;
     };
-    return [marksFrom('directions', (doc) => {
+    return [decorationsFrom('directions', (doc) => {
       if (first !== doc.firstChild) {
         first = doc.firstChild;
         const now = documentDefaults(doc, projectMetadata);

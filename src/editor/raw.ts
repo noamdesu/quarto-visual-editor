@@ -3,8 +3,8 @@ import { Extension } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { BlockKind } from './blocks';
+import { decorationsFrom } from './decorations';
 import { isRaw } from './document';
-import { marksFrom } from './marks';
 import { warnings } from './warnings';
 
 const LABELS: Partial<Record<BlockKind, string>> = {
@@ -28,5 +28,5 @@ function decorate(doc: ProseMirrorNode): DecorationSet {
 
 export const rawBlocks = Extension.create({
   name: 'rawBlocks',
-  addProseMirrorPlugins: () => [marksFrom('raw', decorate)],
+  addProseMirrorPlugins: () => [decorationsFrom('raw', decorate)],
 });

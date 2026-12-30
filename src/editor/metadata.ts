@@ -2,7 +2,7 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { parseDocument } from 'yaml';
 import { scan } from './blocks';
-import type { Direction, Script } from './direction';
+import { directionOf, type Direction, type Script } from './direction';
 
 /** What a paragraph with no letters falls back on. */
 export interface Defaults { dir: Direction | null; script: Script | null }
@@ -42,5 +42,5 @@ export function documentDefaults(root: ProseMirrorNode, inherited: readonly stri
   const dir = settings.map((layer) => layer.dir).find((value) => value === 'rtl' || value === 'ltr');
   const lang = settings.map((layer) => layer.lang).find((value) => typeof value === 'string');
   const script = lang === undefined ? null : scriptOfLanguage(lang);
-  return { dir: dir ?? (script && (script === 'la' ? 'ltr' : 'rtl')), script };
+  return { dir: dir ?? (script && directionOf(script)), script };
 }

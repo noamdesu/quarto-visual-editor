@@ -5,8 +5,7 @@
 import { getSchema, Node, type Extensions } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { scan, shownSource, type Block, type BlockKind } from './blocks';
-import { explicitDirection } from './direction';
-import { isCitation, isCode, readInline } from './inline';
+import { constructDirection, readInline } from './inline';
 
 export { serialize } from './save';
 
@@ -45,7 +44,7 @@ export const extensions: Extensions = [
     parseHTML: () => [{ tag: '[data-protected]', getAttrs: (element) => ({ source: element.textContent }) }],
     renderHTML: ({ node }) => {
       const source = node.attrs.source as string;
-      const dir = isCode(source) ? 'ltr' : isCitation(source) ? 'auto' : explicitDirection(/\{[^{}]*\}$/.exec(source)?.[0] ?? '');
+      const dir = constructDirection(source);
       if (dir) return ['bdi', { 'data-protected': '', dir }, source];
       // Formatted text runs the way its paragraph does. A bdi with no `dir` would choose for itself.
       if (/^(?:[*_~]|!?\[(?!\^))/.test(source)) return ['span', { 'data-protected': '' }, source];

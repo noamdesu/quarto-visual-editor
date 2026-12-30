@@ -40,7 +40,7 @@ export interface OpenedDocument {
   path: string;
   text: string;
   hash: string;
-  /** The project's metadata files that apply to it, outermost first. */
+  /** The texts of the metadata files it inherits settings from, outermost first. */
   projectMetadata: string[];
 }
 
