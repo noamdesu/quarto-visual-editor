@@ -3,6 +3,7 @@ import { undo } from '@tiptap/pm/history';
 import { describe, expect, test } from 'vitest';
 import { withDirection } from '../../src/editor/direction';
 import { parse } from '../../src/editor/document';
+import { addLanguage } from '../../src/editor/language';
 import { opened } from '../harness/direct';
 
 const fixture = readFileSync('fixtures/rtl/by-hand.qmd', 'utf8');
@@ -181,6 +182,13 @@ describe.each(WORDS)('a direction set inside a raw block: %s', (_, one, two) => 
     expect(opened(`- a\n::: {dir=rtl}\n${one}\n\n${two}\n:::\n- b\n`).select(one, two).set('auto').saved()).toBe(`- a\n\n${one}\n\n${two}\n\n- b\n`);
     expect(opened(`::: {.x}\n- a\n::: {dir=rtl}\n${one}\n:::\nb\n:::\n`).caret(one).set('auto').saved()).toBe(`::: {.x}\n- a\n\n${one}\n\nb\n:::\n`);
   });
+});
+
+test('works beside front matter that was only just added', () => {
+  const file = opened('שלום b\n');
+  const { tr } = file.state;
+  addLanguage(tr, 'he');
+  expect(file.apply(tr).select('b').set('rtl').saved()).toBe('---\nlang: he\n---\n\nשלום [b]{dir="rtl"}\n');
 });
 
 describe('undo', () => {

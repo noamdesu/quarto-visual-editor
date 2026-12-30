@@ -20,7 +20,7 @@ function scriptOfLanguage(language: string): Script {
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 /** One file's settings, those for Typst before the general ones. Broken YAML has none. */
-function layers(yaml: string): Record<string, unknown>[] {
+export function layers(yaml: string): Record<string, unknown>[] {
   try {
     const settings: unknown = parseDocument(yaml, { uniqueKeys: false }).toJS();
     if (!isMap(settings)) return [];

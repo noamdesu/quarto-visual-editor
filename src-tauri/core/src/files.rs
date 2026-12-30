@@ -4,13 +4,16 @@ use std::fs::{File, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::path::Path;
 
-/// Writes a temporary file beside `path`, then renames it over `path`. A symlink keeps
-/// pointing where it did. `check` runs last, once the new content is safely on disk;
-/// an error from it cancels the write.
+use tempfile::NamedTempFile;
+
+/// Writes a temporary file beside `path`, then puts it in the place of `path`. A symlink
+/// keeps pointing where it did. `check` looks at the file about to be replaced, once the
+/// new content is safely on disk; an error from it cancels the write. On Linux it runs
+/// again on the file that was in fact replaced, which comes back if it is refused.
 pub fn replace(
     path: &Path,
     bytes: &[u8],
-    check: impl FnOnce() -> io::Result<()>,
+    mut check: impl FnMut(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
     let existing = match path.canonicalize() {
         Ok(target) => Some(target),
@@ -37,17 +40,94 @@ pub fn replace(
     }
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
-    check()?;
-    // No portable call replaces a file only if it is unchanged, so a change in the instant
-    // since `check` is lost. A new file has no such gap.
-    if existing.is_some() {
-        temp.persist(target)?;
-    } else {
+    // Where files can't be exchanged, this still keeps two windows, or two copies of the app, from replacing
+    // each other's version. A file system without locks is no reason to refuse to save.
+    #[cfg(unix)]
+    let folder = File::open(dir).inspect(|d| drop(d.lock()));
+    check(target)?;
+    if existing.is_none() {
         temp.persist_noclobber(target)?;
+    } else if !swap(&mut temp, target, bytes, &mut check)? {
+        // Nothing here replaces a file only if it is unchanged, so a change in the instant
+        // since `check` is lost.
+        temp.persist(target)?;
     }
     // Makes the rename itself survive a power cut. The file is already in place, so
     // a file system that can't do this is no reason to report a failed save.
     #[cfg(unix)]
-    let _ = File::open(dir).and_then(|d| d.sync_all());
+    let _ = folder.and_then(|d| d.sync_all());
     Ok(())
+}
+
+/// Exchanges the two files in one step, so that whatever another program wrote until then
+/// is still there to be checked. False if this file system can't.
+///
+/// One gap is left: a program that opened the old file before the exchange and writes to it
+/// after `check` has read it. Its writes go to a file that is about to be deleted.
+#[cfg(target_os = "linux")]
+fn swap(
+    temp: &mut NamedTempFile,
+    target: &Path,
+    bytes: &[u8],
+    check: &mut impl FnMut(&Path) -> io::Result<()>,
+) -> io::Result<bool> {
+    if let Err(e) = exchange(temp.path(), target) {
+        return match e.raw_os_error() {
+            Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP) => Ok(false),
+            // If the file has just gone, `check` says so in its own words.
+            _ => check(target).and(Err(e)),
+        };
+    }
+    let Err(refusal) = check(temp.path()) else {
+        return Ok(true);
+    };
+    // Put theirs back. If something else than what was last put there comes out, it was
+    // written in the meantime, so it is the newest and goes back in turn.
+    let mut placed = Some(bytes.to_vec());
+    loop {
+        let newest = content(temp.path());
+        if let Err(e) = exchange(temp.path(), target) {
+            // Their version may now exist only here, so it must not be deleted.
+            temp.disable_cleanup(true);
+            let kept = temp.path().display();
+            return Err(io::Error::other(format!(
+                "{refusal}, and the changed version could not be put back ({e}). It is in {kept}"
+            )));
+        }
+        if content(temp.path()) == placed {
+            return Err(refusal);
+        }
+        placed = newest;
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn swap(
+    _: &mut NamedTempFile,
+    _: &Path,
+    _: &[u8],
+    _: &mut impl FnMut(&Path) -> io::Result<()>,
+) -> io::Result<bool> {
+    Ok(false)
+}
+
+#[cfg(target_os = "linux")]
+fn content(path: &Path) -> Option<Vec<u8>> {
+    // Reading a pipe or a device could wait forever.
+    let is_file = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file());
+    is_file.then(|| std::fs::read(path).ok()).flatten()
+}
+
+#[cfg(target_os = "linux")]
+fn exchange(a: &Path, b: &Path) -> io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let a = CString::new(a.as_os_str().as_bytes())?;
+    let b = CString::new(b.as_os_str().as_bytes())?;
+    let (here, flags) = (libc::AT_FDCWD, libc::RENAME_EXCHANGE);
+    // SAFETY: both are strings that end in a null byte and outlive the call.
+    match unsafe { libc::renameat2(here, a.as_ptr(), here, b.as_ptr(), flags) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
 }

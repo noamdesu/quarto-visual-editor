@@ -79,6 +79,9 @@ export const isRaw = (node: ProseMirrorNode | null | undefined): boolean => node
 
 const schema = getSchema(extensions);
 
+/** What a new document starts as. */
+export const NEW_DOCUMENT = '---\nformat:\n  typst:\n    citeproc: true\n---\n';
+
 export function parse(source: string): QmdDocument {
   const blocks = scan(source);
   const nodes = blocks.map(({ kind, from, to, wrapped }) => {
@@ -88,8 +91,9 @@ export function parse(source: string): QmdDocument {
     const text = source.slice(from, to);
     return schema.node('source', { kind }, schema.text(shownSource(text)));
   });
-  // An empty file needs somewhere to type.
-  return { source, blocks, root: schema.node('doc', null, nodes.length ? nodes : [schema.node('paragraph')]) };
+  // A file with no text yet needs somewhere to type.
+  if (blocks.every(({ kind }) => kind === 'metadata')) nodes.push(schema.node('paragraph'));
+  return { source, blocks, root: schema.node('doc', null, nodes) };
 }
 
 /** What the editor shows for the inside of a paragraph. */

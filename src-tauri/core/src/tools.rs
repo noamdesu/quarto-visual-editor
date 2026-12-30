@@ -8,15 +8,18 @@ use crate::document;
 use crate::environment;
 use crate::host::Host;
 use crate::process::PROBE_TIMEOUT;
+use crate::saved;
 use crate::settings::Settings;
 
 pub const DEFINITIONS: &str = include_str!("../../../mcp/tools.json");
 
-/// Where this installation keeps its settings and bundled fonts.
+/// Where this installation keeps its settings, bundled fonts and record of saved files.
 #[derive(Debug, Clone)]
 pub struct Context {
     pub settings_file: PathBuf,
     pub fonts_dir: PathBuf,
+    /// Where saves are recorded. `None` records nothing.
+    pub saved_files: Option<PathBuf>,
 }
 
 /// Definitions of the tools this build implements, in MCP `tools/list` form.
@@ -82,7 +85,18 @@ pub fn call(context: &Context, name: &str, args: &Value) -> Result<Value, String
             };
             let hash =
                 document::save(&path, text(args, "text")?, expected).map_err(|e| at(&path, e))?;
-            Ok(json!({ "hash": hash }))
+            // The document is saved by now, whatever becomes of the record.
+            let problem = context.saved_files.as_deref().and_then(|record| {
+                let problem = saved::record(record, &path, &hash).err()?;
+                Some(at(record, problem))
+            });
+            Ok(json!({ "hash": hash, "notRecorded": problem }))
+        }
+        "document_save_target" => {
+            let current = args["current"].as_str().map(Path::new);
+            let chosen = absolute_path(args)?;
+            let target = document::save_target(&chosen, current).map_err(|e| at(&chosen, e))?;
+            serde_json::to_value(target).map_err(|e| e.to_string())
         }
         _ => Err(format!("unknown tool: {name}")),
     }
@@ -100,15 +114,17 @@ fn text<'a>(args: &'a Value, name: &str) -> Result<&'a str, String> {
 
 /// Documents are the only files these tools touch.
 fn document_path(args: &Value) -> Result<PathBuf, String> {
+    let path = absolute_path(args)?;
+    if !document::is_document(&path) {
+        return Err(format!("{}: this is not a .qmd file", path.display()));
+    }
+    Ok(path)
+}
+
+fn absolute_path(args: &Value) -> Result<PathBuf, String> {
     let path = PathBuf::from(text(args, "path")?);
     if !path.is_absolute() {
         return Err("path must be absolute".into());
-    }
-    if !path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("qmd"))
-    {
-        return Err(format!("{}: this is not a .qmd file", path.display()));
     }
     Ok(path)
 }

@@ -1,14 +1,17 @@
 import { Editor } from '@tiptap/core';
 import { closeHistory, redo, undo } from '@tiptap/pm/history';
-import { extensions, parse, serialize, type QmdDocument } from './editor/document';
+import { comparison } from './comparison';
+import { ask, isAsking } from './dialog';
+import { extensions, NEW_DOCUMENT, parse, serialize, type QmdDocument } from './editor/document';
 import { directions } from './editor/directions';
 import { editing } from './editor/editing';
 import type { BlockDirection } from './editor/direction';
 import { undoHistory } from './editor/history';
 import { directionSet, setDirection } from './editor/override';
+import { addLanguage, languageProblem, type Language } from './editor/language';
 import { rawBlocks } from './editor/raw';
 import { warnings } from './editor/warnings';
-import { openDocument, saveDocument } from './ipc';
+import { chooseSaveTarget, closeWindow, openDocument, readAgain, saveDocument, windowReady, type OpenedDocument } from './ipc';
 import { pathText } from './path-text';
 
 interface Surfaces {
@@ -19,6 +22,8 @@ interface Surfaces {
   /** What went wrong, announced at once. */
   error: HTMLElement;
   save: HTMLButtonElement;
+  saveAs: HTMLButtonElement;
+  language: HTMLButtonElement;
   /** Shown while the document differs from the saved file. */
   unsaved: HTMLElement;
   /** Each sets the direction its `data-direction` names. */
@@ -29,9 +34,10 @@ interface Surfaces {
 }
 
 interface OpenFile {
-  path: string;
-  hash: string;
-  /** What the file holds now. */
+  /** Null until a new document is first saved. */
+  path: string | null;
+  hash: string | null;
+  /** What the file holds now, or what a new document started as. */
   saved: string;
   opened: QmdDocument;
   editor: Editor;
@@ -39,14 +45,21 @@ interface OpenFile {
 
 /** Messages about a file start with its path, which must not turn the sentence around. */
 function explain(message: string): (string | HTMLElement)[] {
-  const [, path, rest] = /^(\/.*?\.qmd)(: .*)$/is.exec(message) ?? [];
+  const [, path, rest] = /^(\/.*?\.\w+)(: .*)$/is.exec(message) ?? [];
   return path && rest ? [pathText(path), rest] : [message];
 }
 
-/** The one open document: opening it, saving it, and undoing and redoing its edits. */
-export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 'redo', () => void> & { direct: (direction: BlockDirection) => void } {
+const nameOf = (path: string) => path.split('/').at(-1)!;
+
+const LANGUAGES: { id: Language; label: string }[] = [{ id: 'he', label: 'Hebrew' }, { id: 'ar', label: 'Arabic' }];
+const SAVED = 'Saved';
+const CANCEL = { id: 'cancel', label: 'Cancel' };
+
+/** The one open document: creating, opening, saving and closing it, setting its language and directions, and undoing and redoing its edits. */
+export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open' | 'save' | 'saveAs' | 'setLanguage' | 'close' | 'undo' | 'redo', () => void> & { direct: (direction: BlockDirection) => void } {
   let file: OpenFile | undefined;
   let busy = false;
+  let closing = false;
 
   /** One action at a time, so a save can't overlap an open or another save. */
   async function run(action: () => Promise<string>): Promise<void> {
@@ -61,6 +74,8 @@ export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 
     } finally {
       busy = false;
     }
+    // The user closed the window meanwhile.
+    if (closing) await close();
   }
 
   const text = ({ opened, editor }: OpenFile) => serialize({ ...opened, root: editor.state.doc });
@@ -115,58 +130,208 @@ export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 
   }
   for (const button of ui.directions) button.addEventListener('click', () => direct(button.dataset.direction as BlockDirection));
 
+  /** The button stays reachable where it does nothing, so that it can say why. */
+  function showLanguage({ editor }: OpenFile): void {
+    const problem = languageProblem(editor.state.doc);
+    ui.language.disabled = false;
+    ui.language.setAttribute('aria-disabled', String(problem !== undefined));
+    ui.language.title = problem ?? '';
+  }
+
   function changed(): void {
     showUnsaved();
     if (!file) return;
+    showLanguage(file);
     const before = ui.warnings.querySelectorAll('li').length;
     const now = showWarnings(file);
     if (now > before) ui.message.textContent = now === 1 ? '1 warning' : `${now} warnings`;
   }
 
-  const open = () => run(async () => {
-    // Asking what to do with the changes comes with #9. Until then they must not vanish.
-    if (isUnsaved()) throw 'Save your changes before opening another document';
-    const chosen = await openDocument();
-    if (!chosen) return '';
-    const opened = parse(chosen.text);
+  /**
+   * Nothing if the open document may go: it has no unsaved changes, or the user saved or discarded them.
+   * Otherwise what to say while it stays. A save that fails throws.
+   */
+  async function reasonToStay(before: string): Promise<string | undefined> {
+    const view = file?.editor.view;
+    if (view?.composing) {
+      // Leaving the text ends the composition, and what was composed counts. ProseMirror reads it a moment later.
+      view.dom.blur();
+      await new Promise((done) => setTimeout(done, 50));
+      view.focus();
+    }
+    // Typing may have gone on while the file was written.
+    while (isUnsaved()) {
+      const choice = await ask(`Save your changes before ${before}?`, [
+        { id: 'save', label: 'Save' }, { id: 'discard', label: 'Discard' }, CANCEL,
+      ]);
+      if (choice === 'discard') return undefined;
+      if (choice !== 'save') return '';
+      // The user may still cancel choosing where, or load another program's version instead.
+      const outcome = await saveFile(file!);
+      if (outcome !== SAVED) return outcome;
+    }
+    return undefined;
+  }
+
+  /** Puts a document in the window. Returns how many warnings it has. */
+  function show({ path, hash, text, projectMetadata }: { path: string | null; hash: string | null; text: string; projectMetadata: string[] }): number {
+    const opened = parse(text);
     // The editor is built before the old one goes, so a failure leaves that one in place.
     const element = document.createElement('div');
     const editor = new Editor({
-      element, extensions: [...extensions, editing, undoHistory, rawBlocks, directions.configure({ projectMetadata: chosen.projectMetadata })], content: opened.root.toJSON(), onUpdate: changed,
+      element, extensions: [...extensions, editing, undoHistory, rawBlocks, directions.configure({ projectMetadata })], content: opened.root.toJSON(), onUpdate: changed,
       onTransaction: ({ editor }) => showDirection(editor),
       editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document text' } },
     });
     file?.editor.destroy();
-    file = { path: chosen.path, hash: chosen.hash, saved: chosen.text, opened, editor };
+    file = { path, hash, saved: text, opened, editor };
     ui.canvas.replaceChildren(element);
     ui.canvas.hidden = false;
-    ui.name.replaceChildren(pathText(chosen.path.split('/').at(-1)!));
+    ui.name.replaceChildren(path === null ? 'Untitled' : pathText(nameOf(path)));
     ui.save.disabled = false;
     for (const button of ui.directions) button.disabled = false;
     showDirection(editor);
+    ui.saveAs.disabled = false;
+    showLanguage(file);
     ui.onOpened();
     ui.warnings.querySelector('ul')!.replaceChildren(); // Their buttons lead into the document before this one.
-    const broken = showWarnings(file);
+    showUnsaved();
+    return showWarnings(file);
+  }
+
+  function showOpened(chosen: OpenedDocument): string {
+    const broken = show(chosen);
     return !broken ? 'Opened' : broken === 1 ? 'Opened with a warning' : `Opened with ${broken} warnings`;
+  }
+
+  /** Shows the document the window was opened for, if any. */
+  const start = () => run(async () => {
+    const first = await windowReady();
+    return first ? showOpened(first) : '';
   });
 
-  const save = () => run(async () => {
-    if (!file) return '';
-    const saved = text(file);
+  const create = () => run(async () => {
+    const stay = await reasonToStay('starting a new document');
+    if (stay !== undefined) return stay;
+    show({ path: null, hash: null, text: NEW_DOCUMENT, projectMetadata: [] });
+    file!.editor.commands.focus('end');
+    return 'New document';
+  });
+
+  const open = () => run(async () => {
+    const stay = await reasonToStay('opening another document');
+    if (stay !== undefined) return stay;
+    const chosen = await openDocument();
+    return chosen ? showOpened(chosen) : '';
+  });
+
+  /** The document's own state changes only once the file is written. */
+  async function write(target: OpenFile, path: string, expected: string | null): Promise<string> {
+    const saved = text(target);
     // Undo stops here, even when the typing goes straight on. A composition must not be disturbed.
-    const { view } = file.editor;
+    const { view } = target.editor;
     if (!view.composing) view.dispatch(closeHistory(view.state.tr));
-    file.hash = (await saveDocument(file.path, saved, file.hash)).hash;
-    file.saved = saved;
+    const { hash, notRecorded } = await saveDocument(path, saved, expected);
+    Object.assign(target, { path, hash, saved });
+    ui.name.replaceChildren(pathText(nameOf(path)));
     // Typing may have gone on while the file was written.
     showUnsaved();
-    return 'Saved';
+    if (notRecorded) ui.error.textContent = `Saved, but not remembered as a file of yours: ${notRecorded}`;
+    return SAVED;
+  }
+
+  /**
+   * After a refused save: if the file was changed outside the editor, asks which version to keep.
+   * An answer holds only for the version it was given about.
+   */
+  async function settle(target: OpenFile, path: string, refusal: unknown): Promise<string> {
+    // A file that can't be read can't be compared, and the refusal says what is wrong with it.
+    let disk = await readAgain(path).catch(() => undefined);
+    if (!disk || disk.hash === target.hash) throw refusal;
+    const choices = [{ id: 'keep', label: 'Keep mine' }, { id: 'load', label: 'Load the disk version' }, CANCEL];
+    for (let again = ''; ; again = ' again') {
+      let choice = disk.text === text(target) ? 'keep' : await ask(`This file was changed${again} outside the editor, so your version was not saved.`, [{ id: 'compare', label: 'Compare' }, ...choices]);
+      if (choice === 'compare') choice = await ask('Your version and the one on disk', choices, comparison(text(target), disk));
+      if (choice === 'keep') {
+        try {
+          return await write(target, path, disk.hash);
+        } catch (error) {
+          const now: OpenedDocument | undefined = await readAgain(path).catch(() => undefined);
+          if (!now || now.hash === disk.hash) throw error;
+          disk = now;
+        }
+      } else if (choice === 'load') {
+        const now = await readAgain(path);
+        if (now.hash === disk.hash) {
+          show(now);
+          // The focus was in the text that is gone.
+          ui.canvas.querySelector<HTMLElement>('.ProseMirror')!.focus();
+          return 'Loaded the disk version';
+        }
+        disk = now;
+      } else return 'Not saved';
+    }
+  }
+
+  /** Saves under the present name, whatever path leads there. */
+  const writeBack = (target: OpenFile, path: string) => write(target, path, target.hash).catch((error) => settle(target, path, error));
+
+  async function writeElsewhere(target: OpenFile): Promise<string> {
+    const chosen = await chooseSaveTarget(target.path);
+    if (!chosen) return '';
+    const { path, renamed, hash, isCurrent } = chosen;
+    // Saving under the present name must still notice a change made outside the editor.
+    if (isCurrent) return writeBack(target, path);
+    // The system's dialog asks about the name that was typed, but knows nothing of the one with .qmd added.
+    if (hash !== null && renamed) {
+      const answer = await ask(`\u2066${nameOf(path)}\u2069 already exists. Replace it?`, [CANCEL, { id: 'replace', label: 'Replace' }]);
+      if (answer !== 'replace') return '';
+    }
+    return write(target, path, hash);
+  }
+
+  /** Returns nothing when the user cancels choosing where. */
+  const saveFile = (target: OpenFile) => (target.path === null ? writeElsewhere(target) : writeBack(target, target.path));
+
+  const save = () => run(async () => (file ? saveFile(file) : ''));
+
+  const saveAs = () => run(async () => (file ? writeElsewhere(file) : ''));
+
+  const setLanguage = () => run(async () => {
+    if (!file) return '';
+    const { editor } = file;
+    const problem = languageProblem(editor.state.doc);
+    if (problem) throw problem;
+    const answer = await ask('Which language is this document in? This adds one line to its front matter.', [...LANGUAGES, CANCEL]);
+    const language = LANGUAGES.find(({ id }) => id === answer);
+    if (!language) return '';
+    // One step to undo, apart from the typing before it.
+    const tr = closeHistory(editor.state.tr);
+    addLanguage(tr, language.id);
+    editor.view.dispatch(tr);
+    return `Language set to ${language.label}`;
   });
+
+  /** If something else is under way, the window closes after it. An open question has to be answered first. */
+  async function close(): Promise<void> {
+    if (isAsking()) return;
+    closing = true;
+    await run(async () => {
+      closing = false;
+      const stay = await reasonToStay('closing');
+      if (stay === undefined) await closeWindow();
+      return stay ?? '';
+    });
+  }
 
   const travel = (command: typeof undo) => {
     // Back to the text, where the caret now is.
     if (file && command(file.editor.state, file.editor.view.dispatch)) file.editor.view.focus();
   };
 
-  return { open: () => void open(), save: () => void save(), undo: () => travel(undo), redo: () => travel(redo), direct };
+  return {
+    start: () => void start(), close: () => void close(),
+    create: () => void create(), open: () => void open(), save: () => void save(), saveAs: () => void saveAs(), setLanguage: () => void setLanguage(),
+    undo: () => travel(undo), redo: () => travel(redo), direct,
+  };
 }

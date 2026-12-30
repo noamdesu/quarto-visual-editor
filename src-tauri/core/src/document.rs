@@ -1,7 +1,8 @@
 //! Reading and writing .qmd files.
 
+use std::ffi::OsStr;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -32,6 +33,23 @@ pub fn open(path: &Path) -> io::Result<Opened> {
     })
 }
 
+/// The absolute path a command line argument names, for an app started in the folder `from`.
+/// Paths reach the editor window as text, so one that isn't valid Unicode is refused.
+pub fn from_command_line(from: &Path, arg: &OsStr) -> Result<String, String> {
+    let mut path: PathBuf = from.join(arg).components().collect();
+    // `..` would hide which folders the document is in. A missing folder is reported when the file is opened.
+    if path.components().any(|part| part == Component::ParentDir)
+        && let (Some(name), Some(folder)) = (path.file_name(), path.parent())
+        && let Ok(folder) = folder.canonicalize()
+    {
+        path = folder.join(name);
+    }
+    path.into_os_string().into_string().map_err(|path| {
+        let shown = path.display();
+        format!("{shown}: this file's name is not valid Unicode")
+    })
+}
+
 /// The nearest `_quarto.yml`, then the `_metadata.yml` of each folder from there down to the
 /// document's. Without a project only the document's own folder counts, as in Quarto. A file
 /// that can't be read is left out: the document can be edited without it.
@@ -58,21 +76,74 @@ fn project_metadata(path: &Path) -> Vec<String> {
 /// Replaces the document atomically and returns the new hash. Refuses unless what is on
 /// disk still has the hash `expected`; `None` means there must be no file there yet.
 pub fn save(path: &Path, text: &str, expected: Option<&str>) -> io::Result<String> {
-    files::replace(path, text.as_bytes(), || {
-        let current = match read(path) {
-            Ok(bytes) => Some(hash(&bytes)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
+    files::replace(path, text.as_bytes(), |path| {
+        let refuse = |why: &str| Err(io::Error::other(format!("not saved, because {why}")));
+        let bytes = match read(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return match expected {
+                    None => Ok(()),
+                    Some(_) => refuse("this file no longer exists"),
+                };
+            }
+            read => read?,
         };
-        if current.as_deref() == expected {
+        if expected == Some(&hash(&bytes)) {
             Ok(())
+        } else if std::str::from_utf8(&bytes).is_ok() {
+            refuse("this file was changed outside the editor")
         } else {
-            Err(io::Error::other(
-                "not saved, because this file was changed outside the editor",
-            ))
+            refuse("this file was changed outside the editor and is not UTF-8 text any more")
         }
     })?;
     Ok(hash(text.as_bytes()))
+}
+
+/// What a save under a new name would meet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Target {
+    /// The chosen path, with `.qmd` added if it was missing.
+    pub path: PathBuf,
+    /// Whether it was added, so that whoever chose the path hasn't seen this one.
+    pub renamed: bool,
+    /// The hash of the file that is already there.
+    pub hash: Option<String>,
+    /// Whether that file is the document's present one, by whatever name.
+    pub is_current: bool,
+}
+
+pub fn save_target(chosen: &Path, current: Option<&Path>) -> io::Result<Target> {
+    let renamed = !is_document(chosen);
+    let mut path = chosen.as_os_str().to_owned();
+    if renamed {
+        path.push(".qmd");
+    }
+    let path = PathBuf::from(path);
+    let hash = hash_of(&path)?;
+    let is_current = hash.is_some()
+        && current
+            .and_then(|current| current.canonicalize().ok())
+            .is_some_and(|current| path.canonicalize().is_ok_and(|path| path == current));
+    Ok(Target {
+        path,
+        renamed,
+        hash,
+        is_current,
+    })
+}
+
+pub fn is_document(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("qmd"))
+}
+
+/// `None` if there is no file.
+fn hash_of(path: &Path) -> io::Result<Option<String>> {
+    match read(path) {
+        Ok(bytes) => Ok(Some(hash(&bytes))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 fn read(path: &Path) -> io::Result<Vec<u8>> {

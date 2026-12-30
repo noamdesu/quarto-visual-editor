@@ -1,17 +1,43 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::HashSet;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
+use qve_core::document::from_command_line;
 use qve_core::tools::{self, Context};
 use serde_json::{Value, json};
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
-/// The files the user chose in this session. The window can save only these.
+/// What the app knows about each open window, by its label.
 #[derive(Default)]
-struct SavablePaths(Mutex<HashSet<String>>);
+struct Windows(Mutex<HashMap<String, WindowState>>);
+
+#[derive(Default)]
+struct WindowState {
+    /// The document from the command line that this window was opened for, until it asks. Or why there is none.
+    first: Option<Result<String, String>>,
+    /// The files the user chose in this window. It can save and read again only these.
+    chosen: HashSet<String>,
+    /// It can ask about unsaved changes, so closing is up to it.
+    asks: bool,
+}
+
+impl Windows {
+    fn with<T>(&self, window: &str, use_state: impl FnOnce(&mut WindowState) -> T) -> T {
+        use_state(self.0.lock().unwrap().entry(window.into()).or_default())
+    }
+
+    fn check_chosen(&self, window: &WebviewWindow, path: &str) -> Result<(), String> {
+        if self.with(window.label(), |state| state.chosen.contains(path)) {
+            Ok(())
+        } else {
+            Err(format!("{path}: this file was not opened here"))
+        }
+    }
+}
 
 // Commands are async so version probes never block the window.
 
@@ -37,40 +63,145 @@ async fn settings_set_quarto_path(
     )
 }
 
-/// The window never names a file to open: the user does, in the system's dialog.
+/// The window never names a new file: the user does, in the system's dialog. A `path` from
+/// the window is for reading a file again that was opened here.
 #[tauri::command]
 async fn document_open(
     window: WebviewWindow,
     context: State<'_, Context>,
-    savable: State<'_, SavablePaths>,
+    windows: State<'_, Windows>,
+    path: Option<String>,
 ) -> Result<Value, String> {
-    let Some(path) = choose(&window)? else {
+    if let Some(path) = path {
+        windows.check_chosen(&window, &path)?;
+        return tools::call(&context, "document_open", &json!({ "path": path }));
+    }
+    match choose(&window, Purpose::Open)? {
+        Some(path) => open(&window, &context, &windows, &path),
+        None => Ok(Value::Null),
+    }
+}
+
+/// Opens a document the user chose. From then on, this window may save it.
+fn open(
+    window: &WebviewWindow,
+    context: &Context,
+    windows: &Windows,
+    path: &str,
+) -> Result<Value, String> {
+    let document = tools::call(context, "document_open", &json!({ "path": path }))?;
+    windows.with(window.label(), |state| state.chosen.insert(path.into()));
+    Ok(document)
+}
+
+/// Asks in the system's dialog where to save. `current` is the document's present path.
+#[tauri::command]
+async fn document_save_target(
+    window: WebviewWindow,
+    context: State<'_, Context>,
+    windows: State<'_, Windows>,
+    current: Option<String>,
+) -> Result<Value, String> {
+    if let Some(path) = &current {
+        windows.check_chosen(&window, path)?;
+    }
+    let Some(path) = choose(&window, Purpose::Save(current.as_deref()))? else {
         return Ok(Value::Null);
     };
-    let path = path
-        .to_str()
-        .ok_or("this file's name is not valid Unicode")?;
-    let document = tools::call(&context, "document_open", &json!({ "path": path }))?;
-    savable.0.lock().unwrap().insert(path.into());
-    Ok(document)
+    let args = json!({ "path": path, "current": current });
+    let target = tools::call(&context, "document_save_target", &args)?;
+    let path = target["path"].as_str().unwrap_or(&path);
+    windows.with(window.label(), |state| state.chosen.insert(path.into()));
+    Ok(target)
 }
 
 #[tauri::command]
 async fn document_save(
+    window: WebviewWindow,
     context: State<'_, Context>,
-    savable: State<'_, SavablePaths>,
+    windows: State<'_, Windows>,
     path: String,
     text: String,
-    expected_hash: String,
+    expected_hash: Option<String>,
 ) -> Result<Value, String> {
-    if !savable.0.lock().unwrap().contains(&path) {
-        return Err(format!("{path}: this file was not opened here"));
-    }
+    windows.check_chosen(&window, &path)?;
     let args = json!({ "path": path, "text": text, "expectedHash": expected_hash });
     tools::call(&context, "document_save", &args)
 }
 
-fn choose(window: &WebviewWindow) -> Result<Option<PathBuf>, String> {
+#[tauri::command]
+async fn window_ready(
+    window: WebviewWindow,
+    context: State<'_, Context>,
+    windows: State<'_, Windows>,
+) -> Result<Value, String> {
+    let first = windows.with(window.label(), |state| {
+        state.asks = true;
+        state.first.take()
+    });
+    match first {
+        Some(path) => open(&window, &context, &windows, &path?),
+        None => Ok(Value::Null),
+    }
+}
+
+#[tauri::command]
+async fn window_open(app: AppHandle) -> Result<(), String> {
+    new_window(&app, None).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn window_close(window: WebviewWindow) -> Result<(), String> {
+    window.destroy().map_err(|e| e.to_string())
+}
+
+/// A window like the first one, with a label of its own that capabilities/main.json covers.
+fn new_window(app: &AppHandle, first: Option<Result<String, String>>) -> tauri::Result<()> {
+    static OPENED: AtomicU32 = AtomicU32::new(2);
+    let mut config = app.config().app.windows[0].clone();
+    config.label = format!("main-{}", OPENED.fetch_add(1, Ordering::Relaxed));
+    let windows = app.state::<Windows>();
+    windows.with(&config.label, |state| state.first = first);
+    WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    Ok(())
+}
+
+/// Leaves closing to the window once it can ask about unsaved changes. It answers with `window_close`.
+fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
+    let windows = window.state::<Windows>();
+    match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            let page = window.get_webview_window(window.label());
+            let tell = "window.dispatchEvent(new Event('close-requested'))";
+            if windows.with(window.label(), |state| state.asks)
+                && page.is_some_and(|page| page.eval(tell).is_ok())
+            {
+                api.prevent_close();
+            }
+        }
+        WindowEvent::Destroyed => {
+            windows.0.lock().unwrap().remove(window.label());
+        }
+        _ => {}
+    }
+}
+
+enum Purpose<'a> {
+    Open,
+    /// The document's present path, where the dialog starts.
+    Save(Option<&'a str>),
+}
+
+fn choose(window: &WebviewWindow, purpose: Purpose) -> Result<Option<String>, String> {
+    let Some(path) = choose_path(window, purpose)? else {
+        return Ok(None);
+    };
+    let path = path.into_os_string().into_string();
+    path.map(Some)
+        .map_err(|_| "this file's name is not valid Unicode".into())
+}
+
+fn choose_path(window: &WebviewWindow, purpose: Purpose) -> Result<Option<PathBuf>, String> {
     // The desktop test can't drive the system's dialog, so a debug build reads the choice
     // from the file this variable names. Release builds don't contain this.
     #[cfg(debug_assertions)]
@@ -78,12 +209,26 @@ fn choose(window: &WebviewWindow) -> Result<Option<PathBuf>, String> {
         let path = std::fs::read_to_string(answer).map_err(|e| e.to_string())?;
         return Ok((!path.is_empty()).then(|| path.into()));
     }
-    window
+    let dialog = window
         .dialog()
         .file()
         .set_parent(window)
-        .add_filter("Quarto", &["qmd"])
-        .blocking_pick_file()
+        .add_filter("Quarto", &["qmd"]);
+    let chosen = match purpose {
+        Purpose::Open => dialog.blocking_pick_file(),
+        Purpose::Save(current) => {
+            let current = current.map(Path::new);
+            let name = current.and_then(Path::file_name);
+            let name = name.map_or("untitled.qmd".into(), |name| name.to_string_lossy());
+            let dialog = dialog.set_file_name(name);
+            match current.and_then(Path::parent) {
+                Some(folder) => dialog.set_directory(folder),
+                None => dialog,
+            }
+            .blocking_save_file()
+        }
+    };
+    chosen
         .map(|file| file.into_path().map_err(|e| e.to_string()))
         .transpose()
 }
@@ -93,19 +238,36 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let paths = app.path();
-            app.manage(SavablePaths::default());
+            app.manage(Windows::default());
             app.manage(Context {
+                saved_files: Some(paths.app_data_dir()?.join("saved-files.json")),
                 settings_file: paths.app_config_dir()?.join("settings.json"),
                 fonts_dir: paths.resource_dir()?.join("resources/fonts"),
             });
+            // Every argument is a file. The first opens in the window that is there already.
+            let folder = std::env::current_dir().unwrap_or_default();
+            let mut files = std::env::args_os()
+                .skip(1)
+                .map(|arg| from_command_line(&folder, &arg));
+            let first = files.next();
+            app.state::<Windows>()
+                .with("main", |state| state.first = first);
+            for file in files {
+                new_window(app.handle(), Some(file))?;
+            }
             Ok(())
         })
+        .on_window_event(on_window_event)
         .invoke_handler(tauri::generate_handler![
             document_open,
             document_save,
+            document_save_target,
             environment_check,
             settings_get,
-            settings_set_quarto_path
+            settings_set_quarto_path,
+            window_close,
+            window_open,
+            window_ready
         ])
         .run(tauri::generate_context!())
         .expect("could not start the application");

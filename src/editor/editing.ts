@@ -1,6 +1,7 @@
 /** What the keyboard and the clipboard may do to a document. */
 import { Extension, type Editor } from '@tiptap/core';
 import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { isHistoryTransaction } from '@tiptap/pm/history';
 import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
 import { isRaw } from './document';
 
@@ -49,11 +50,14 @@ export const editing = Extension.create({
   },
 
   addProseMirrorPlugins: () => [new Plugin({
-    // Raw blocks are edited one at a time, and stay in place whatever the selection covered.
+    // Raw blocks are edited one at a time, and stay in place whatever the selection covered. Only front matter can be
+    // added, to a document that has none, and undo takes it away again.
     filterTransaction(transaction, state) {
-      if (!transaction.docChanged) return true;
+      if (!transaction.docChanged || isHistoryTransaction(transaction)) return true;
       const before = sources(state.doc);
       const after = sources(transaction.doc);
+      const isFrontMatter = (node?: ProseMirrorNode) => node?.attrs.kind === 'metadata';
+      if (isFrontMatter(after[0]) && after[0] === transaction.doc.firstChild && !isFrontMatter(before[0])) after.shift();
       return before.length === after.length && before.every((node, i) => node.attrs.kind === after[i]!.attrs.kind);
     },
     props: {

@@ -81,10 +81,25 @@ function paragraphsOf(source: string, blocks: readonly Block[]): Paragraph[] {
   return paragraphs;
 }
 
+interface Written { saved: string; paragraphs: string[] }
+
 export const serialize = (document: QmdDocument): string => write(document).saved;
 
 /** The whole file, and the inside of each paragraph in it. */
-export function write({ source, blocks, root }: QmdDocument): { saved: string; paragraphs: string[] } {
+function write(document: QmdDocument): Written {
+  const { source, blocks, root } = document;
+  const front = root.firstChild;
+  if (front?.attrs.kind !== 'metadata' || blocks[0]?.kind === 'metadata') return withoutNewFrontMatter(document);
+  // Front matter that was added goes above everything else, which is written as if it weren't there.
+  const rest = withoutNewFrontMatter({ source, blocks, root: root.copy(root.content.cut(front.nodeSize)) });
+  if (!front.childCount) return rest;
+  const [, mark, body] = /^(\ufeff?)([^]*)$/.exec(rest.saved)!;
+  const ending = endingNear(source, 0);
+  const written = front.textContent.replace(BIDI_CONTROLS, '').replaceAll('\n', ending);
+  return { ...rest, saved: mark + written + ending + (/^[ \t]*(?:[\r\n]|$)/.test(body!) ? '' : ending) + body };
+}
+
+function withoutNewFrontMatter({ source, blocks, root }: QmdDocument): Written {
   const written: string[] = [];
   const paragraphs = paragraphsOf(source, blocks);
   const findMoved = movedFrom(paragraphs, root);
@@ -94,7 +109,7 @@ export function write({ source, blocks, root }: QmdDocument): { saved: string; p
   let next = 0; // The next original paragraph.
   let child = 0;
   let front = 0; // Where the front matter ends in `saved`.
-  // Raw blocks are edited but never added or removed, so they divide both documents into the same stretches of paragraphs.
+  // Other raw blocks are edited but never added or removed, so they divide both documents into the same stretches of paragraphs.
   for (let i = 0; i <= blocks.length; i += 1) {
     const block = blocks[i];
     if (block?.kind === 'paragraph') continue;
