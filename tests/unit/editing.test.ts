@@ -111,7 +111,8 @@ describe('typed text keeps its meaning', () => {
   // [typed, saved]. Quarto 2 itself is asked in edited-render.test.ts.
   test.each([
     ['snake_case', 'snake_case'], ['שלום_עולם', 'שלום_עולם'], ['C#', 'C#'], ['2 * 3', '2 * 3'], ['a@b.com', 'a@b.com'], ['a_b@c.com', 'a_b\\@c.com'],
-    ["it's", "it's"], ['x^2', 'x^2'], ['~5', '~5'], ['a < b', 'a < b'], ['a<!b', 'a\\<!b'], ["it's@b", "it's\\@b"], ['AT&T', 'AT&T'], ['מה? כן! (אולי)', 'מה? כן! (אולי)'],
+    ["it's", "it's"], ['x^2', 'x^2'], ['~5', '~5'], ['a < b', 'a < b'], ['a<!b', 'a\\<!b'], ['a^~^', 'a\\^\\~^'], ['~a^b~', '\\~a\\^b~'], ['</| b>', '\\</| b>'], ['a<x@y<>', 'a\\<x@y<>'], ['<#a>', '\\<#a>'],
+    ['x<5', 'x<5'], ["it's@b", "it's\\@b"], ['שׁ@b', 'שׁ\\@b'], ['مَ@b', 'مَ\\@b'], ['ש@b', 'ש@b'], ['AT&T', 'AT&T'], ['מה? כן! (אולי)', 'מה? כן! (אולי)'],
     ['*נטוי*', '\\*נטוי\\*'], ['_مائل_', '\\_مائل\\_'], ['[א]', '\\[א\\]'], ['$5', '\\$5'], ['`x`', '\\`x\\`'], ['a\\b', 'a\\\\b'],
     ['צה"ל', 'צה\\"ל'], ["ג'ורג'", "ג'ורג\\'"], ['@smith', '\\@smith'], ['@כהן', '\\@כהן'], ['{x}', '\\{x\\}'],
     ['<b>', '\\<b>'], ['&amp;', '\\&amp;'], ['H~2~O', 'H\\~2~O'], ['a -- b', 'a -\\- b'], ['...', '..\\.'], ['{{< x >}}', '\\{\\{< x >\\}\\}'],
@@ -162,6 +163,7 @@ describe('typed text keeps its meaning', () => {
 
   test('a note does not become a definition', () => {
     expect(edited('ראה [^1]: كذا\n', ({ type }) => type('ראה ', ''))).toBe('[^1]\\: كذا\n');
+    expect(edited('انظر [^1]: כאן\n', ({ type }) => type('انظر', ''))).toBe('[^1]\\: כאן\n');
   });
 
   test.each(['\u200f', '\u2067', '\u202b'])('no bidi control is added, and none is lost: %j', (control) => {

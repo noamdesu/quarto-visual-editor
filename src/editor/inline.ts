@@ -20,6 +20,9 @@ const wordAtEnd = new RegExp(`${WORD}$`, 'u');
 const wordAtStart = new RegExp(`^${WORD}`, 'u');
 export const endsInWord = (text: string) => wordAtEnd.test(text);
 export const startsWithWord = (text: string) => wordAtStart.test(text);
+/** After these an `@` is part of an address. After niqqud or a haraka, Quarto 2 starts a citation there. */
+const addressAtEnd = /[\p{L}\p{N}]$/u;
+export const continuesAddress = (text: string) => addressAtEnd.test(text);
 const isSpace = (character: string | undefined) => character === undefined || /\s/.test(character);
 
 const PIECE = new RegExp(String.raw`${WORD}+|-{2,}|\.{3,}|\r\n|[^]`, 'gu');
@@ -33,7 +36,7 @@ const OPAQUE = [
   /\{\{<[^]*?>\}\}/y,
   /<!--[^]*?-->/y,
   /<[a-z][a-z0-9+.-]*:[^\s<>]*>|<[^\s<>@]+@[^\s<>]+>/iy,
-  /<[/!?%]?[a-z%?!][^<>]*>/iy,
+  /<[a-z/!?][^>]*>|<[%#][^\s>]*>/iy,
   /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/iy,
   /\$\$[^$]+\$\$/y,
   /\$(?=[^\s$])(?:\\[^]|[^\\$])*(?<!\s)\$/y,
@@ -45,7 +48,7 @@ const CITATION = new RegExp(
   String.raw`-?@(?:\{[^{}\s]+\}|[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_]|[:.#$%&+?<>~/-](?=[\p{L}\p{N}_]))*)`, 'uy');
 /** Quarto 2 counts these as part of a word, so `-_a_` and `b,_a_` are plain text. `*a*` and `__a__` aren't affected. */
 const PLAIN_UNDERSCORE = new RegExp(String.raw`(?:-|${WORD}[,;.!?@]|[\u200e\u200f])$`, 'u');
-const SCRIPT = /([~^])(?![\s~^])(?:\\[^]|[^\s~^\\])+\1/y;
+const SCRIPT = /([~^])(?!\1)(?:\\[^]|(?!\1)[^\s\\])+\1/y;
 
 export function readInline(source: string): Part[] {
   const match = (pattern: RegExp, at: number) => {
@@ -137,7 +140,7 @@ export function readInline(source: string): Part[] {
     const character = source[at];
     if (character === '[') return bracketEnd(at);
     if ((character === '!' || character === '^') && source[at + 1] === '[') return bracketEnd(at + 1);
-    if ((character === '@' || character === '-') && !endsInWord(before(at))) {
+    if ((character === '@' || character === '-') && !continuesAddress(before(at))) {
       const key = match(CITATION, at);
       if (!key) return 0;
       const end = at + key;

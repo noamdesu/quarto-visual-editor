@@ -1,6 +1,6 @@
 /** Writes the parts of an edited paragraph so that Quarto 2 reads them as the editor shows them. */
 import { opensBlock } from './blocks';
-import { endsInWord, quoteRole, readInline, startsWithWord, type Part } from './inline';
+import { continuesAddress, endsInWord, quoteRole, readInline, startsWithWord, type Part } from './inline';
 
 /** A part on its way to the file. What is typed has only the fields of a part. */
 export interface Piece extends Part {
@@ -56,7 +56,7 @@ const isRun = (part: Piece | undefined): part is Piece => part !== undefined && 
 const spellOut = (part: Piece) => {
   part.source = part.source.replace(/--/g, '-\\-').replace(/\.{3}/g, '..\\.');
 };
-const isEscaped = (part: Piece) => part.source !== part.text && part.source.startsWith('\\');
+const isEscaped = (part: Piece) => !part.protected && part.source !== part.text && part.source.startsWith('\\');
 const isMark = (part: Piece | undefined): part is Piece =>
   part !== undefined && !part.protected && !isEscaped(part) && /^[!-/:-@[-`{-~]$/.test(part.text);
 
@@ -85,7 +85,6 @@ function needsEscape(mark: string, parts: Piece[], i: number): boolean {
   const previous = parts[i - 1]?.source ?? ' ';
   const next = parts[i + 1]?.source ?? ' ';
   const alone = /\s$/.test(previous) && /^\s/.test(next);
-  const twin = [parts[i - 1], parts[i + 1]].some((part) => part && !part.protected && part.text === mark);
   switch (mark) {
     case '\\': case '`': case '$': case '[': case ']': case '{': case '}': case '"':
       return true;
@@ -93,18 +92,28 @@ function needsEscape(mark: string, parts: Piece[], i: number): boolean {
       return !alone;
     case '@':
       // An address such as a@b.com is plain text.
-      return !alone && !endsInWord(previous);
+      return !alone && !continuesAddress(previous);
     case '_': case "'":
       return !(endsInWord(previous) && startsWithWord(next));
     case '~': case '^':
-      return twin;
+      return hasScriptMark(parts, i);
     case '<':
-      return next === '!';
+      return next === '!' || (!/^[\s>]/.test(next) && parts.slice(i).some((part) => part.source.includes('>')));
     case '(':
       return parts[i - 1]?.protected === true && previous.endsWith(']');
     default:
       return false;
   }
+}
+
+/** Whether another `~` or `^` still stands in the same run without spaces, where the two could pair or be left open. */
+function hasScriptMark(parts: Piece[], i: number): boolean {
+  for (const step of [-1, 1]) {
+    for (let at = i + step; parts[at] && !/^\s/.test(parts[at]!.text); at += step) {
+      if (/[~^]/.test(parts[at]!.text) && !isEscaped(parts[at]!)) return true;
+    }
+  }
+  return false;
 }
 
 /** Quirks of Quarto 2 that depend on what is two parts away: `a_b@c` and `a'b@c` aren't addresses, and `- @key` is read as `-@key`. */
@@ -180,7 +189,7 @@ function escapeLineStarts(parts: Piece[]): void {
     if (parts[start]!.protected) {
       // `[^1]:` and `[name]:` would define a note or a link.
       const colon = parts[start + 1];
-      if (parts[start]!.source.endsWith(']') && isMark(colon) && colon.text === ':' && !colon.settledFar) escape(colon);
+      if (parts[start]!.source.endsWith(']') && isMark(colon) && colon.text === ':' && (first || !colon.settledFar)) escape(colon);
       continue;
     }
     if (!opensBlock(parts.slice(i, end).map((part) => part.source).join(''), first)) continue;
