@@ -26,14 +26,7 @@ pub fn record(record: &Path, path: &Path, hash: &str) -> io::Result<()> {
         .write(true)
         .open(record.with_extension("lock"))?;
     lock.lock()?;
-    let mut saved: BTreeMap<String, String> = match std::fs::read(record) {
-        // A damaged record is an error, so that it isn't silently replaced.
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
-        Err(e) => return Err(e),
-    };
+    let mut saved: BTreeMap<String, String> = files::read_json(record)?;
     saved.insert(path.into(), hash.into());
-    let mut bytes = serde_json::to_vec_pretty(&saved).map_err(io::Error::other)?;
-    bytes.push(b'\n');
-    files::replace(record, &bytes, |_| Ok(()))
+    files::write_json(record, &saved)
 }

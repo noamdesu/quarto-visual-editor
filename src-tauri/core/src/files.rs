@@ -4,7 +4,25 @@ use std::fs::{File, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::path::Path;
 
+use serde::{Serialize, de::DeserializeOwned};
 use tempfile::NamedTempFile;
+
+/// Reads one of the app's own files. A missing one means defaults. A damaged one is an error,
+/// so that saving can't silently replace it.
+pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Writes one of the app's own files, whatever is there.
+pub fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
+    let mut bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
+    bytes.push(b'\n');
+    replace(path, &bytes, |_| Ok(()))
+}
 
 /// Writes a temporary file beside `path`, then puts it in the place of `path`. A symlink
 /// keeps pointing where it did. `check` looks at the file about to be replaced, once the

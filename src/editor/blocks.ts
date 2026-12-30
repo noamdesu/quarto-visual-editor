@@ -44,7 +44,7 @@ const LIST_MARKER = String.raw`(?:[-*+]|\(?(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]{2,}|
 const NESTING = String.raw`(?:[ \t>]|${LIST_MARKER}(?=[ \t]))*`;
 const CODE_OPEN = new RegExp(String.raw`^(${NESTING})(\x60{3,}(?=[^\x60]*$)|~{3,})`);
 const DIV_OPEN = /^ {0,3}:{3,}[ \t]*[^\s:]/;
-const DIV_CLOSE = /^ {0,3}:{3,}[ \t]*$/;
+export const DIV_CLOSE = /^ {0,3}:{3,}[ \t]*$/;
 const ONLY_DIRECTION = /^:{3,}[ \t]*\{[ \t]*dir[ \t]*=[ \t]*(["']?)(?:rtl|ltr)\1[ \t]*\}[ \t]*$/;
 /** Constructs whose content is not Markdown and may hold blank lines, with what ends each. */
 const VERBATIM_OPEN = /^ {0,3}(?:<(script|style|pre|textarea)\b|\\begin\{([^}]+)\})/i;

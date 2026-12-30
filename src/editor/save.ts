@@ -5,7 +5,7 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { align } from './align';
 import { shownSource, type Block } from './blocks';
-import { withDirection, type Direction } from './direction';
+import { directionalDiv, withDirection, type Direction } from './direction';
 import type { QmdDocument } from './document';
 import { FENCE_FIRST, FENCE_LAST, lineCount, mend, SEAM } from './seams';
 import { isBlank, isHardBreak, isLineEnd, isRun, paragraphSource, type Piece } from './escape';
@@ -210,7 +210,10 @@ function stretch(source: string, old: Paragraph[], now: Shown[], findMoved: Find
   const wrap: Wrap = (text, direction, original) => {
     written.push(text);
     if (!direction || !text) return text;
-    if (!original?.direction) return `::: {dir="${direction}"}${ending}${text}${ending}:::`;
+    if (!original?.direction) {
+      const { before, after } = directionalDiv(direction, ending);
+      return before + text + after;
+    }
     const open = source.slice(original.from, original.inner.from);
     return (direction === original.direction ? open : withDirection(open, direction)) + text + source.slice(original.inner.to, original.to);
   };

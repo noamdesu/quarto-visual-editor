@@ -1,3 +1,6 @@
+/** The choice that does nothing, as Escape does. */
+export const CANCEL = { id: 'cancel', label: 'Cancel' };
+
 /**
  * Asks a question over the window and resolves to the id of the choice taken. Escape resolves to
  * undefined, which means "do nothing". The focus goes to the first choice, or into `content`

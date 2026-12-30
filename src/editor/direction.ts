@@ -66,6 +66,9 @@ export function withDirection(attributes: string, direction: BlockDirection): st
   }, attributes);
 }
 
+/** The lines put around a paragraph to give it a direction. */
+export const directionalDiv = (direction: Direction, ending: string) => ({ before: `::: {dir="${direction}"}${ending}`, after: `${ending}:::` });
+
 /** Whether an attribute list, or a div's first line, says nothing. */
 export const isBare = (attributes: string): boolean => /^[ :]*\{\s*\}\s*$/.test(attributes);
 

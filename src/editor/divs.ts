@@ -1,6 +1,6 @@
 /** Sets the direction of paragraphs inside a raw block, by editing the `:::` lines around them. */
-import { scan, type Block } from './blocks';
-import { explicitDirection, isBare, setsOnlyLanguage, withDirection, type BlockDirection, type Direction } from './direction';
+import { DIV_CLOSE, scan, type Block } from './blocks';
+import { directionalDiv, explicitDirection, isBare, setsOnlyLanguage, withDirection, type BlockDirection, type Direction } from './direction';
 import { mend, SEAM } from './seams';
 
 export const NOT_PARAGRAPHS = 'Direction can be set on paragraphs. Edit this raw block as text instead';
@@ -22,10 +22,19 @@ export const covers = (selected: Selected, { from, to }: Selected): boolean =>
   selected.from <= to && selected.to >= from
   && (selected.from === selected.to || from === to || (selected.from !== to && selected.to !== from));
 
+/** Whether a selection is only a part of a paragraph. */
+const isPhrase = (selected: Selected, { from, to }: Selected): boolean =>
+  selected.from < selected.to && selected.from >= from && selected.to <= to && (selected.from > from || selected.to < to);
+
+function wrap({ from, to }: Selected, direction: Direction): Edit[] {
+  const { before, after } = directionalDiv(direction, '\n');
+  return [{ from, to: from, text: before }, { from: to, to, text: after }];
+}
+
 function divOf(text: string, { from, to, unclosed }: Block): Div | undefined {
   const [open, ...rest] = text.slice(from, to).split('\n');
   const close = rest.pop();
-  if (unclosed || !/^ {0,3}:{3}/.test(open!) || close === undefined || !/^ {0,3}:{3,}[ \t]*$/.test(close)) return undefined;
+  if (unclosed || !/^ {0,3}:{3}/.test(open!) || close === undefined || !DIV_CLOSE.test(close)) return undefined;
   const start = from + open!.length + 1;
   const moved = <T extends Selected>(place: T): T => ({ ...place, from: place.from + start, to: place.to + start });
   const children = scan(rest.join('\n')).map((child) => ({ ...moved(child), ...(child.wrapped && { wrapped: moved(child.wrapped) }) }));
@@ -77,8 +86,7 @@ function editsFor(text: string, block: Block, selected: Selected, direction: Blo
   const [only] = touched;
   if (inside.length === 1) {
     if (divOf(text, only!)) return editsFor(text, only!, selected, direction, div.direction ?? around);
-    const { from, to } = only!;
-    if (selected.from < selected.to && selected.from >= from && selected.to <= to && (selected.from > from || selected.to < to)) return PHRASE;
+    if (isPhrase(selected, only!)) return PHRASE;
   }
   if (div.direction && touched.length === children.length) return [...setDiv(block, div, direction), ...children.flatMap((child) => clear(text, child))];
 
@@ -102,8 +110,7 @@ function editsFor(text: string, block: Block, selected: Selected, direction: Blo
   if (!chosen.size) return edits;
   if (div.direction) return setsOnlyLanguage(div.open) ? [...edits, ...divide(block, div, chosen, direction)] : SHARED;
   if (direction === 'auto') return SHARED;
-  for (const { from, to } of chosen) edits.push({ from, to: from, text: `::: {dir="${direction}"}\n` }, { from: to, to, text: '\n:::' });
-  return edits;
+  return [...edits, ...[...chosen].flatMap((child) => wrap(child, direction))];
 }
 
 /** The text of a raw block once what is selected in it has this direction. */
@@ -123,7 +130,7 @@ export function directRaw(text: string, selected: Selected, direction: BlockDire
   return { text: mend(changed, '\n') };
 }
 
-function wrapAlone({ from, to }: Block, selected: Selected, direction: BlockDirection): Edit[] | string {
-  if (selected.from < selected.to && selected.from >= from && selected.to <= to && (selected.from > from || selected.to < to)) return PHRASE;
-  return direction === 'auto' ? [] : [{ from, to: from, text: `::: {dir="${direction}"}\n` }, { from: to, to, text: '\n:::' }];
+function wrapAlone(paragraph: Block, selected: Selected, direction: BlockDirection): Edit[] | string {
+  if (isPhrase(selected, paragraph)) return PHRASE;
+  return direction === 'auto' ? [] : wrap(paragraph, direction);
 }
