@@ -128,7 +128,7 @@ for (const { language, label, name, word, n, s } of cases) {
     await dialog(page).getByRole('button', { name: 'Replace' }).click();
     await expect(message(page)).toHaveText('Saved');
     // Exactly the file that was asked about. One that has changed since is refused.
-    expect(await last(page)).toEqual({ command: 'document_save', args: { path: `/b/${name}`, text: `${word}\n`, expectedHash: 'theirs' } });
+    expect(await last(page)).toEqual({ command: 'document_save', args: { path: `/b/${name}`, text: `${word}\n`, expectedHash: 'theirs', replace: true } });
   });
 
   test(`Save As over the open file itself still expects what was opened: ${name}`, async ({ page }) => {

@@ -48,9 +48,12 @@ export interface OpenedDocument {
 export const openDocument = () => invoke<OpenedDocument | null>('document_open');
 /** Reads a file that was opened here again, as it is on disk now. */
 export const readAgain = (path: string) => invoke<OpenedDocument>('document_open', { path });
-/** Refuses unless the file on disk still has `expectedHash`. Null means there must be no file yet. */
-export const saveDocument = (path: string, text: string, expectedHash: string | null) =>
-  invoke<{ hash: string; notRecorded?: string | null }>('document_save', { path, text, expectedHash });
+/**
+ * Refuses unless the file on disk still has `expectedHash`. Null means there must be no file yet.
+ * `replace` says that the user agreed to replace a file the system's dialog didn't ask about.
+ */
+export const saveDocument = (path: string, text: string, expectedHash: string | null, replace?: true) =>
+  invoke<{ hash: string; notRecorded?: string | null }>('document_save', { path, text, expectedHash, replace });
 
 export interface SaveTarget {
   path: string;

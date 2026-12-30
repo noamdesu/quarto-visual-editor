@@ -21,6 +21,9 @@ struct WindowState {
     first: Option<Result<String, String>>,
     /// The files the user chose in this window. It can save and read again only these.
     chosen: HashSet<String>,
+    /// A file that is there already and that the system's dialog didn't ask about, because `.qmd`
+    /// was added to the name. It is chosen once the window says that the user agreed to replace it.
+    offered: Option<String>,
     /// It can ask about unsaved changes, so closing is up to it.
     asks: bool,
 }
@@ -110,8 +113,16 @@ async fn document_save_target(
     };
     let args = json!({ "path": path, "current": current });
     let target = tools::call(&context, "document_save_target", &args)?;
-    let path = target["path"].as_str().unwrap_or(&path);
-    windows.with(window.label(), |state| state.chosen.insert(path.into()));
+    let path = target["path"].as_str().unwrap_or(&path).to_owned();
+    let unasked = target["renamed"] == true && !target["hash"].is_null();
+    windows.with(window.label(), |state| {
+        if unasked && target["isCurrent"] == false {
+            state.offered = Some(path);
+        } else {
+            state.offered = None;
+            state.chosen.insert(path);
+        }
+    });
     Ok(target)
 }
 
@@ -123,7 +134,14 @@ async fn document_save(
     path: String,
     text: String,
     expected_hash: Option<String>,
+    replace: Option<bool>,
 ) -> Result<Value, String> {
+    windows.with(window.label(), |state| {
+        let offered = state.offered.take();
+        if replace == Some(true) && offered.as_ref() == Some(&path) {
+            state.chosen.extend(offered);
+        }
+    });
     windows.check_chosen(&window, &path)?;
     let args = json!({ "path": path, "text": text, "expectedHash": expected_hash });
     tools::call(&context, "document_save", &args)

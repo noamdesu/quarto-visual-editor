@@ -245,12 +245,12 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
   });
 
   /** The document's own state changes only once the file is written. */
-  async function write(target: OpenFile, path: string, expected: string | null): Promise<string> {
+  async function write(target: OpenFile, path: string, expected: string | null, replace?: true): Promise<string> {
     const saved = text(target);
     // Undo stops here, even when the typing goes straight on. A composition must not be disturbed.
     const { view } = target.editor;
     if (!view.composing) view.dispatch(closeHistory(view.state.tr));
-    const { hash, notRecorded } = await saveDocument(path, saved, expected);
+    const { hash, notRecorded } = await saveDocument(path, saved, expected, replace);
     Object.assign(target, { path, hash, saved });
     ui.name.replaceChildren(pathText(nameOf(path)));
     // Typing may have gone on while the file was written.
@@ -312,7 +312,7 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     // The system's dialog asks about the name that was typed, but knows nothing of the one with .qmd added.
     if (hash !== null && renamed) {
       const answer = await ask(`\u2066${nameOf(path)}\u2069 already exists. Replace it?`, [CANCEL, { id: 'replace', label: 'Replace' }]);
-      if (answer !== 'replace') return '';
+      return answer === 'replace' ? write(target, path, hash, true) : '';
     }
     return write(target, path, hash);
   }
