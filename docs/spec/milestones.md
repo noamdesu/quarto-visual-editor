@@ -1,5 +1,7 @@
 Status: APPROVED by Noam Sellam, 2026-12-30. Coding agents may proceed, halting for review after M2b and at every milestone after that.
 
+Amended 2026-12-30, approved by Noam Sellam: Quarto 2 is the target runtime. See Amendment 1 in runtime-pin.md.
+
 Sibling files: locked-decisions.md (locked decisions and hard constraints); backlog-summary.md (all 80 active backlog items, the CIT-04 merge, deferred items and retired criteria); citation-model.md (citations, library, citeproc, hanging indents and direction); bundle-format.md (.qmd output, round-trip rules, project layout and filters); ime-criteria.md (CORE-10 and IME composition); runtime-pin.md (runtime versions and environment); acceptance-criteria.md (complete text of every acceptance criterion).
 
 # Milestones
@@ -89,7 +91,7 @@ The source specification does not define separate fields named "exit criteria" o
 **Verification tests (2).** Every test includes an RTL case. Test text is quoted from plan revision 5.1; where the plan abbreviates criterion text with "…", the full text is in the appendix under the cited ID.
 
 - **M0-startup-check:** Check system Quarto and R inside Distrobox, including missing tools. Covers PDF-01.AC5, PDF-01.AC6, PDF-01.AC7, PDF-01.AC8, PDF-01.AC9, PDF-01.AC10, PDF-01.AC11, PDF-01.AC12. **RTL case:** use Hebrew and Arabic configured paths.
-- **M0-PDF-01-main:** **Detect and configure system Quarto in Distrobox:** Verify The app checks Typst availability with the selected executable's typst --version subcommand, which is…; A configured path that is missing, non-executable, or not a valid Quarto executable produces a clear error…; All renders and citation preprocessing use the same selected system Quarto executable and its bundled Pandoc…. Covers PDF-01.AC6, PDF-01.AC7, PDF-01.AC8, PDF-01.AC9, PDF-01.AC10, PDF-01.AC11, PDF-01.AC12, PDF-01.AC5. **RTL case:** The environment check reports whether the bundled Hebrew and Arabic fonts are present and readable. Removing one bundled font in a test… (PDF-01.AC5).
+- **M0-PDF-01-main:** **Detect and configure system Quarto in Distrobox:** Verify The app checks Pandoc and Typst with --version, looking where Quarto 2 looks…; A configured path that is missing, non-executable, or not a valid Quarto executable produces a clear error…; All renders and citation preprocessing use the same selected system Quarto executable and the Pandoc it finds…. Covers PDF-01.AC6, PDF-01.AC7, PDF-01.AC8, PDF-01.AC9, PDF-01.AC10, PDF-01.AC11, PDF-01.AC12, PDF-01.AC5. **RTL case:** The environment check reports whether the bundled Hebrew and Arabic fonts are present and readable. Removing one bundled font in a test… (PDF-01.AC5).
 
 **RTL case:** Hebrew and Arabic RTL support is a hard requirement, and a failing RTL case blocks the milestone unless it belongs to a non-blocking RStudio comparison. The RTL case of each test:
 
@@ -119,12 +121,12 @@ Stop for human review at the end of M0. Commit once, after the tests pass. Repor
 #### PDF-01 — Detect and configure system Quarto in Distrobox
 
 - PDF-01.AC5: RTL: The environment check reports whether the bundled Hebrew and Arabic fonts are present and readable. Removing one bundled font in a test installation displays a named warning for that font without preventing English-only editing.
-- PDF-01.AC6: The app checks Typst availability with the selected executable's typst --version subcommand, which is equivalent to quarto typst --version, and does not require a separate LaTeX installation for Typst.
+- PDF-01.AC6: Quarto 2 supplies neither Pandoc nor Typst. The app checks both with --version, looking where Quarto 2 looks: QUARTO_PANDOC and QUARTO_TYPST first, then PATH. Pandoc 3.13 or later and Typst 0.15.1 or later are required; a missing, broken, or older one produces a clear message and disables rendering. No LaTeX installation is required for Typst.
 - PDF-01.AC7: A configured path that is missing, non-executable, or not a valid Quarto executable produces a clear error identifying that path and offering to correct or clear it, without crashing or silently switching to another executable. A version command that hangs is terminated after 5 seconds.
-- PDF-01.AC8: All renders and citation preprocessing use the same selected system Quarto executable and its bundled Pandoc; changing the configured path takes effect on the next render without restarting the app.
-- PDF-01.AC9: When no custom path is configured, the app running inside Distrobox searches the container's PATH for an executable named quarto and uses the first match. The app package does not bundle or install a separate Quarto distribution.
+- PDF-01.AC8: All renders and citation preprocessing use the same selected system Quarto executable and the Pandoc it finds; changing the configured path takes effect on the next render without restarting the app.
+- PDF-01.AC9: When no custom path is configured, the app running inside Distrobox searches the container's PATH for an executable named q2 and uses the first match. The app package does not bundle or install a separate Quarto distribution.
 - PDF-01.AC10: The user can configure an absolute path to a Quarto executable in settings; the configured path takes precedence over PATH and persists across restarts in app-side settings. Clearing it restores PATH detection.
-- PDF-01.AC11: The app runs the selected executable with --version and displays the detected version. Quarto 1.11.10 or later is supported; an older or unparseable version produces a clear message showing the detected version and the required minimum, and disables rendering until a supported version is selected.
+- PDF-01.AC11: The app runs the selected executable with --version and displays the detected version. Quarto 2.0.56-nightly.20261229 or later is supported; an older or unparseable version produces a clear message showing the detected version and the required minimum, and disables rendering until a supported version is selected.
 - PDF-01.AC12: If Quarto is not found, starting the app or clicking PDF or live preview shows a clear Quarto not found error telling the user to install Quarto inside the Distrobox container and add it to PATH, or to set its path in settings. The app does not crash, and editing and saving remain available.
 
 ## M1 — Minimal visual open, edit, and save (L)

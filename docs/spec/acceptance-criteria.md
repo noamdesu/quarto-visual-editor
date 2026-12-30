@@ -1,5 +1,7 @@
 Status: APPROVED by Noam Sellam, 2026-12-30. Coding agents may proceed, halting for review after M2b and at every milestone after that.
 
+Amended 2026-12-30, approved by Noam Sellam: Quarto 2 is the target runtime. See Amendment 1 in runtime-pin.md.
+
 Sibling files: milestones.md (all 13 milestones, their items, entry and exit criteria, tests and review stops); locked-decisions.md (locked decisions and hard constraints); backlog-summary.md (all 80 active backlog items, the CIT-04 merge, deferred items and retired criteria); citation-model.md (citations, library, citeproc, hanging indents and direction); bundle-format.md (.qmd output, round-trip rules, project layout and filters); ime-criteria.md (CORE-10 and IME composition); runtime-pin.md (runtime versions and environment).
 
 # Acceptance criteria
@@ -10,7 +12,7 @@ This is the complete acceptance-criteria appendix, reproduced in full. It is aut
 
 These decisions are non-negotiable. They are stated verbatim. They supersede any earlier backlog wording about citation processors, per-document bibliographies, or first-run execution prompts.
 
-> 1. Citations are formatted by Pandoc citeproc, and CSL-JSON is the canonical library format. Typst-native citations are deferred until upstream CSL-JSON support ships. BibLaTeX export is optional at P2 (LIB-06).
+> 1. Citations are formatted by Quarto 2's built-in citation processor, and CSL-JSON is the canonical library format. Typst-native citations are deferred until upstream CSL-JSON support ships. BibLaTeX export is optional at P2 (LIB-06).
 >
 > 2. There is one global library store. Each project gets a CSL-JSON bibliography containing only the cited subset. It's written on save and refreshed at render, so the .qmd renders with plain `quarto render` outside the app.
 >
@@ -46,12 +48,12 @@ Items are grouped by the milestone in which they are **completed**, in plan orde
 - Description: Detect and validate the system Quarto installation inside Distrobox; v1 uses that installation and bundles no Quarto runtime.
 
 - PDF-01.AC5: RTL: The environment check reports whether the bundled Hebrew and Arabic fonts are present and readable. Removing one bundled font in a test installation displays a named warning for that font without preventing English-only editing.
-- PDF-01.AC6: The app checks Typst availability with the selected executable's typst --version subcommand, which is equivalent to quarto typst --version, and does not require a separate LaTeX installation for Typst.
+- PDF-01.AC6: Quarto 2 supplies neither Pandoc nor Typst. The app checks both with --version, looking where Quarto 2 looks: QUARTO_PANDOC and QUARTO_TYPST first, then PATH. Pandoc 3.13 or later and Typst 0.15.1 or later are required; a missing, broken, or older one produces a clear message and disables rendering. No LaTeX installation is required for Typst.
 - PDF-01.AC7: A configured path that is missing, non-executable, or not a valid Quarto executable produces a clear error identifying that path and offering to correct or clear it, without crashing or silently switching to another executable. A version command that hangs is terminated after 5 seconds.
-- PDF-01.AC8: All renders and citation preprocessing use the same selected system Quarto executable and its bundled Pandoc; changing the configured path takes effect on the next render without restarting the app.
-- PDF-01.AC9: When no custom path is configured, the app running inside Distrobox searches the container's PATH for an executable named quarto and uses the first match. The app package does not bundle or install a separate Quarto distribution.
+- PDF-01.AC8: All renders and citation preprocessing use the same selected system Quarto executable and the Pandoc it finds; changing the configured path takes effect on the next render without restarting the app.
+- PDF-01.AC9: When no custom path is configured, the app running inside Distrobox searches the container's PATH for an executable named q2 and uses the first match. The app package does not bundle or install a separate Quarto distribution.
 - PDF-01.AC10: The user can configure an absolute path to a Quarto executable in settings; the configured path takes precedence over PATH and persists across restarts in app-side settings. Clearing it restores PATH detection.
-- PDF-01.AC11: The app runs the selected executable with --version and displays the detected version. Quarto 1.11.10 or later is supported; an older or unparseable version produces a clear message showing the detected version and the required minimum, and disables rendering until a supported version is selected.
+- PDF-01.AC11: The app runs the selected executable with --version and displays the detected version. Quarto 2.0.56-nightly.20261229 or later is supported; an older or unparseable version produces a clear message showing the detected version and the required minimum, and disables rendering until a supported version is selected.
 - PDF-01.AC12: If Quarto is not found, starting the app or clicking PDF or live preview shows a clear Quarto not found error telling the user to install Quarto inside the Distrobox container and add it to PATH, or to set its path in settings. The app does not crash, and editing and saving remain available.
 
 ### M1 (0 items completed)

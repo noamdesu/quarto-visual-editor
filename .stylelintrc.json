@@ -1,0 +1,9 @@
+{
+  "rules": {
+    "property-disallowed-list": [
+      ["left", "right", "float", "/^margin-(left|right)$/", "/^padding-(left|right)$/", "/^border-(left|right)/", "/^border-(top|bottom)-(left|right)-radius$/"],
+      { "message": "Use logical properties (docs/design/rtl-rules.md section 1)" }
+    ],
+    "declaration-property-value-disallowed-list": { "text-align": ["left", "right"] }
+  }
+}

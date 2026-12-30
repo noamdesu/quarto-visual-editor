@@ -1,0 +1,35 @@
+---
+title: "עברית, العربية, English"
+lang: he
+format:
+  typst:
+    citeproc: true
+    keep-typ: true
+bibliography: refs.json
+---
+
+כפי שטען החוקר במחקרו [@said1978, p. 45], השיח המזרחני נבנה לאורך זמן.
+
+@said1978 טוען כי הטקסט נשאר בעברית.
+
+كما أشار الباحث في دراسته [@said1978, p. 45]، فإن الخطاب مستمر.
+
+Edward Said discusses המזרח.
+
+שָׁלוֹם עִם נִקּוּד, וגם קבוצה מעורבת [@cohen2021; @said1978, p. 45].
+
+العَرَبِيَّة ولا بأس [@muhammad2019].
+
+::: {dir="ltr"}
+פסקה עברית בכיוון שמאל לימין.
+:::
+
+::: {dir="rtl"}
+An English paragraph forced right to left.
+:::
+
+המשתנה `x <- 1` מוגדר כאן.
+
+```r
+x <- "שלום"
+```

@@ -1,0 +1,31 @@
+[
+  {
+    "author": [{ "family": "כהן", "given": "דנה" }],
+    "id": "cohen2021",
+    "issued": { "date-parts": [[2021]] },
+    "language": "he",
+    "publisher": "מאגנס",
+    "publisher-place": "ירושלים",
+    "title": "היסטוריה שבעל פה",
+    "type": "book"
+  },
+  {
+    "author": [{ "family": "محمد", "given": "ليلى" }],
+    "id": "muhammad2019",
+    "issued": { "date-parts": [[2019]] },
+    "language": "ar",
+    "publisher": "دار الشروق",
+    "publisher-place": "القاهرة",
+    "title": "الذاكرة والمدينة",
+    "type": "book"
+  },
+  {
+    "author": [{ "family": "Said", "given": "Edward W." }],
+    "id": "said1978",
+    "issued": { "date-parts": [[1978]] },
+    "publisher": "Pantheon Books",
+    "publisher-place": "New York",
+    "title": "Orientalism",
+    "type": "book"
+  }
+]
