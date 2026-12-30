@@ -98,7 +98,8 @@ function needsEscape(mark: string, parts: Piece[], i: number, edges: Edges): boo
       // An address such as a@b.com is plain text.
       return !alone && !continuesAddress(previous);
     case '_': case "'":
-      return !(endsInWord(previous) && startsWithWord(next));
+      // A vowel mark right after it doesn't make it part of the word.
+      return !(endsInWord(previous) && startsWithWord(next) && !/^\p{M}/u.test(next));
     case '~': case '^':
       return hasScriptMark(parts, i);
     case '<':

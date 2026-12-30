@@ -59,7 +59,7 @@ const RULED = /^[-=|+:*_ \t]{2,}$/;
 const DEFINITION = /^ {0,3}[:~][ \t]/;
 
 /** A line that ends the paragraph above it in Quarto 2, with no blank line between them. */
-const INTERRUPTS = /^[ \t]*(?:#|>|[-+*](?:[ \t]|$)|1[.)][ \t]|---|~~~)/;
+const INTERRUPTS = /^[ \t]*(?:#|>|:{3}|[-+*](?:[ \t]|$)|1[.)][ \t]|---|~~~)/;
 
 /** Whether a line of plain text would be read as something else. `first` is for a paragraph's first line. */
 export const opensBlock = (line: string, first: boolean): boolean =>

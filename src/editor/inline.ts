@@ -147,6 +147,8 @@ export function readInline(source: string): Part[] {
     unclosedCode.add(ticks);
     return 0;
   };
+  // Without a `>` ahead no tag or comment can close, and looking for one from every `<` takes long.
+  const lastClose = source.lastIndexOf('>');
   for (let at = 0; at < source.length;) {
     if (match(ESCAPE, at)) {
       escapes.add(at);
@@ -155,7 +157,7 @@ export function readInline(source: string): Part[] {
     }
     let end = codeEnd(at);
     for (const pattern of OPAQUE) {
-      if (end) break;
+      if (end || (source[at] === '<' && at > lastClose)) break;
       const length = match(pattern, at);
       if (length) end = at + length;
     }

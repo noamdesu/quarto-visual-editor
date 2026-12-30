@@ -231,4 +231,10 @@ describe('inside a paragraph', () => {
     readInline(`${piece.repeat(5000)}א`);
     expect(performance.now() - start).toBeLessThan(500);
   });
+
+  test.each([['<!-- ', 'א'], ['<a ', 'ب']])('four times as many %j that nothing closes are still read at once', (piece, letter) => {
+    const start = performance.now();
+    expect(readInline(`${piece.repeat(20_000)}${letter}`).some((part) => part.protected)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });
