@@ -1,0 +1,9 @@
+LF line
+
+CRLF line
+
+שורה
+
+سطر
+
+old Mac linelast

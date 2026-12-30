@@ -1,7 +1,7 @@
 # quarto-visual-editor
 A visual editor for Quarto documents targeting qualitative and mixed-methods scholars. RTL-first, citation-centric, Typst-backed PDF output. MIT licensed.
 
-**Status:** M0, the skeleton and test harness. It checks your environment; it can't edit documents yet. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
+**Status:** M1 in progress. It checks your environment, opens `.qmd` files, and lets you edit plain paragraphs, changing only the lines you touch. Everything else is shown as its source and can't be edited yet; undo comes later in M1. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
 
 ## Set up (Fedora container)
 
@@ -22,7 +22,12 @@ You also need Node 22 or later, R with knitr and rmarkdown, and on PATH:
 ## Work on it
 
 - `npm run tauri dev` starts the app.
-- `npm run verify` runs every check: licenses, lint, unit, browser, Rust, render and real-desktop tests.
+- `npm run verify` runs every check: licenses, lint, unit, browser, Rust, render and real-desktop tests. It runs before each push.
+- `npm run check` runs the quick ones: types, lint, formatting and unit tests. It runs before each commit.
+- `npm run test:fuzz` makes 2,000 random edits and asks Quarto 2 whether the saved files say what the editor showed.
+- `npm run -s quarto-read -- 'צה"ל'` shows how Quarto 2 reads a piece of Markdown. It is stricter than Pandoc.
+
+`npm ci` turns the two git hooks on. The checks read these variables from the environment or from an untracked `.env.local`:
 
 | Variable | Meaning |
 |---|---|
@@ -38,6 +43,7 @@ If the window is blank on NVIDIA, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 - `mcp/tools.json` defines the tool surface. `src-tauri/core` implements it once.
 - `src-tauri/src` exposes it to the window as Tauri commands; `qve-mcp` serves it over MCP:
   `qve-mcp --settings <file> --fonts src-tauri/resources/fonts`
-- `src` is the TypeScript frontend.
+- `src` is the TypeScript frontend. `src/editor/document.ts` is the document model, and `src/editor/save.ts` writes it back by copying everything that was not edited from the original text.
+- `fixtures/corpus` holds byte-exact test documents; git never converts their line endings.
 - `src-tauri/resources` holds the bundled fonts (SIL OFL 1.1) and the Typst direction filter.
 - `docs/verification` records what was checked by hand.

@@ -1,0 +1,7 @@
+Trailing space 
+and three   
+
+   
+שורה עם רווח 
+
+سطر مع مسافة 

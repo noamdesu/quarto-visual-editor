@@ -1,8 +1,15 @@
-// The single verification command. Independent checks run side by side; steps
+// The single verification command. `--quick` is what runs before each commit. Independent checks run side by side; steps
 // within a lane depend on each other or share the Cargo build lock.
 import { spawn } from 'node:child_process';
+import { programs } from './toolchain.mjs';
 
-const lanes = {
+const quick = {
+  css: ['npm run -s lint:css'],
+  types: ['npx tsc --noEmit'],
+  rust: ['cargo fmt --all --check'],
+  unit: ['npx vitest run --reporter=dot'],
+};
+const full = {
   licenses: ['npm run -s licenses'],
   css: ['npm run -s lint:css'],
   unit: ['npx vitest run --reporter=dot'],
@@ -16,6 +23,14 @@ const lanes = {
     ],
   ],
 };
+
+const lanes = process.argv.includes('--quick') ? quick : full;
+try {
+  programs('quarto', 'pandoc', 'typst', ...(lanes === full ? ['tauriDriver'] : []));
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 const failures = [];
 function step(lane, command) {

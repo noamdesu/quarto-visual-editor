@@ -3,5 +3,11 @@
   "identifier": "main",
   "description": "The editor window may call only the editor's own commands.",
   "windows": ["main"],
-  "permissions": ["allow-environment-check", "allow-settings-get", "allow-settings-set-quarto-path"]
+  "permissions": [
+    "allow-document-open",
+    "allow-document-save",
+    "allow-environment-check",
+    "allow-settings-get",
+    "allow-settings-set-quarto-path"
+  ]
 }

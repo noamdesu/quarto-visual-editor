@@ -1,0 +1,20 @@
+---
+title: "Fidelity"   # a YAML comment
+lang: en
+---
+
+The first paragraph mentions C# and snake_case text,
+wrapped by hand over two lines with an inline footnote^[note] and a link to [site][ref].
+
+- first
+- second
+
+```
+plain  code   without attributes
+```
+
+::: {dir="rtl"}
+פסקה עם snake_case בתוך div.
+:::
+
+[ref]: https://example.com

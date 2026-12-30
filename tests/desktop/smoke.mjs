@@ -1,12 +1,15 @@
 // Starts the built app on real WebKitGTK through tauri-driver and checks the startup
-// screen, the settings round trip and persistence across a restart.
-// Needs WebKitWebDriver and tauri-driver (TAURI_DRIVER overrides its location).
+// screen, the settings round trip and persistence across a restart, then opens and saves
+// the whole corpus and types into three documents.
+// Needs WebKitWebDriver, and the programs in tools/toolchain.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { env, programs } from '../../tools/toolchain.mjs';
 
+const found = programs('quarto', 'pandoc', 'typst', 'tauriDriver');
 const APP = resolve('target/debug/quarto-visual-editor');
 const PORT = 4444;
 const home = mkdtempSync(join(tmpdir(), 'qve-desktop-'));
@@ -16,17 +19,18 @@ const beside = join(tools, 'beside');
 mkdirSync(beside);
 const quarto = join(tools, 'q2');
 // The real programs, reached through a folder with Hebrew and Arabic in its name.
-const searched = [process.env.QVE_QUARTO_TOOLS, process.env.PATH].filter(Boolean).join(':');
-const real = (name) => realpathSync(execFileSync('which', [name], { encoding: 'utf8', env: { ...process.env, PATH: searched } }).trim());
-symlinkSync(real(process.env.QVE_QUARTO ?? 'q2'), quarto);
-for (const name of ['pandoc', 'typst']) symlinkSync(real(name), join(beside, name));
+const real = (name) => realpathSync(execFileSync('which', [name], { encoding: 'utf8', env }).trim());
+symlinkSync(real(found.quarto), quarto);
+for (const name of [found.pandoc, found.typst]) symlinkSync(real(name), join(beside, name));
 
-const driver = spawn('xvfb-run', ['-a', process.env.TAURI_DRIVER ?? 'tauri-driver', '--port', `${PORT}`], {
+const choice = join(home, 'choice');
+const driver = spawn('xvfb-run', ['-a', found.tauriDriver, '--port', `${PORT}`], {
   // A private config folder, a PATH with Pandoc and Typst but no Quarto, and X11 only: on a Wayland desktop
   // the window would otherwise open there instead of on the virtual display.
   env: {
     ...process.env, WAYLAND_DISPLAY: '', GDK_BACKEND: 'x11', PATH: `${beside}:/usr/bin:/bin`,
     XDG_CONFIG_HOME: join(home, 'config'), XDG_DATA_HOME: join(home, 'data'),
+    QVE_TEST_CHOICE: choice,
   },
   stdio: ['ignore', 'ignore', 'inherit'],
   detached: true,
@@ -48,7 +52,7 @@ async function until(what, check) {
     const value = await check().catch(() => undefined);
     if (value) return value;
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 20));
   }
 }
 async function session(run) {
@@ -56,7 +60,13 @@ async function session(run) {
   const js = (script, ...args) => wd('POST', `/session/${sessionId}/execute/sync`, { script, args });
   const report = (text) => until(text, () => js('return document.querySelector("#report").innerText.includes(arguments[0])', text));
   const submit = (path) => js('document.querySelector("#quarto-path").value = arguments[0]; document.querySelector("form").requestSubmit()', path);
-  try { await run({ js, report, submit }); } finally { await wd('DELETE', `/session/${sessionId}`); }
+  const ctrl = (key) => wd('POST', `/session/${sessionId}/actions`, { actions: [{ type: 'key', id: 'keyboard', actions: [
+    { type: 'keyDown', value: '\ue009' }, { type: 'keyDown', value: key }, { type: 'keyUp', value: key }, { type: 'keyUp', value: '\ue009' },
+  ] }] });
+  const type = (characters) => wd('POST', `/session/${sessionId}/actions`, { actions: [{ type: 'key', id: 'keyboard',
+    actions: [...characters].flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
+  const text = (selector) => js('return document.querySelector(arguments[0]).textContent', selector);
+  try { await run({ js, report, submit, ctrl, type, text }); } finally { await wd('DELETE', `/session/${sessionId}`); }
 }
 
 try {
@@ -85,6 +95,52 @@ try {
     assert.equal(await js('return document.querySelector("#quarto-path").value'), quarto);
     await js('document.querySelector("#clear").click()');
     await report('Quarto not found');
+  });
+  await session(async ({ js, ctrl, type, text }) => {
+    const save = (path) => js(`window.saved = undefined; window.__TAURI_INTERNALS__.invoke("document_save", { path: arguments[0], text: "x", expectedHash: "" })
+      .then(() => { window.saved = "saved" }, (e) => { window.saved = String(e) })`, path).then(() => until('an answer', () => js('return window.saved')));
+    await until('the window', () => js('return document.querySelector("#open") !== null'));
+    for (const folder of ['מחקר א', 'بحث ١']) {
+      const documents = join(home, folder);
+      cpSync('fixtures/corpus', documents, { recursive: true });
+      for (const name of readdirSync(documents)) {
+        const path = join(documents, name);
+        const before = statSync(path).ino;
+        writeFileSync(choice, path);
+        await ctrl('o');
+        await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')) === 'Opened');
+        await ctrl('s');
+        await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
+        assert.notEqual(statSync(path).ino, before, `${name} was not written`);
+        assert.deepEqual(readFileSync(path), readFileSync(join('fixtures/corpus', name)), `${name} changed`);
+      }
+      assert.equal(readdirSync(documents).length, readdirSync('fixtures/corpus').length, 'a temporary file was left behind');
+    }
+    // Real typing: one word in the first paragraph changes one line on disk.
+    for (const [name, word, typed] of [['fidelity-he.qmd', 'הראשונה', ' מאוד'], ['fidelity-ar.qmd', 'الأولى', ' جدا'], ['crlf-ar.qmd', 'واحدة', ' فقط']]) {
+      const path = join(home, 'edited ערוך', name);
+      mkdirSync(join(home, 'edited ערוך'), { recursive: true });
+      cpSync(join('fixtures/corpus', name), path);
+      const original = readFileSync(path, 'utf8');
+      writeFileSync(choice, path);
+      await ctrl('o');
+      await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')) === 'Opened');
+      await js(`const p = document.querySelector('p[data-kind]'); p.closest('.ProseMirror').focus();
+        const node = p.firstChild; getSelection().collapse(node, node.data.indexOf(arguments[0]) + arguments[0].length)`, word);
+      await type(typed);
+      await until('the unsaved mark', () => js('return !document.querySelector("#unsaved").hidden'));
+      await ctrl('s');
+      await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
+      assert.equal(await js('return document.querySelector("#unsaved").hidden'), true);
+      assert.equal(readFileSync(path, 'utf8'), original.replace(word, word + typed));
+    }
+    const untouched = join(home, 'אחר.qmd');
+    writeFileSync(untouched, 'שלום');
+    assert.match(await save(untouched), /not opened here/);
+    assert.equal(readFileSync(untouched, 'utf8'), 'שלום');
+    // The dialog plugin is for the Rust side only.
+    await js('window.denied = undefined; window.__TAURI_INTERNALS__.invoke("plugin:dialog|open", { options: {} }).then(() => { window.denied = "no" }, () => { window.denied = "yes" })');
+    assert.equal(await until('the refusal', () => js('return window.denied')), 'yes');
   });
   console.log('desktop smoke test passed on WebKitGTK');
 } finally {

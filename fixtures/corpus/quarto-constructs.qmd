@@ -1,0 +1,44 @@
+---
+title: Constructs
+---
+
+::: {.callout-note collapse="true"}
+## A title
+
+Inside a callout.
+
+:::: {.nested}
+Deeper.
+::::
+:::
+
+See @fig-x and [@smith2020, p. 45; -@said1978].
+
+```{r}
+#| label: fig-x
+#| fig-cap: "כיתוב"
+
+plot(1)
+```
+
+```{python}
+print("**x** ::: @smith2020")
+```
+
+{{< meta title >}}
+
+```{=typst}
+#pagebreak()
+```
+
+$$
+x = \frac{1}{2}
+$$ {#eq-half}
+
+![תמונה](a%20b.png){#fig-y width=50%}
+
+Text.[^1]
+
+[^1]: A footnote.
+
+    Its second paragraph.

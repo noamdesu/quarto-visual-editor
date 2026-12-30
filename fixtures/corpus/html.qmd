@@ -1,0 +1,11 @@
+<div class="x">
+
+Text in HTML.
+
+</div>
+
+<!-- a comment
+
+with a blank line and הערה -->
+
+After <span>inline</span><br>.

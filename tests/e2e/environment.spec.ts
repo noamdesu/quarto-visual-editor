@@ -27,10 +27,11 @@ async function start(page: Page, configured: string | null = null) {
 for (const path of ['/בית/כלי עבודה/quarto', '/بيت/أدوات/quarto']) {
   test(`a bad path is isolated, then cleared: ${path}`, async ({ page }) => {
     await start(page);
-    const report = page.getByRole('status');
+    const report = page.locator('#report');
+    const panel = page.getByRole('group');
     await expect(report).toContainText('Quarto 2.0.56');
     await page.getByRole('textbox').fill(path);
-    await page.getByRole('button', { name: 'Save' }).click();
+    await panel.getByRole('button', { name: 'Save' }).click();
     const shown = report.locator('[data-level=error] .code');
     await expect(shown).toHaveText(path);
     await expect(shown).toHaveCSS('unicode-bidi', 'isolate');
@@ -46,5 +47,5 @@ for (const path of ['/בית/כלי עבודה/quarto', '/بيت/أدوات/quar
 test('a missing font is named and nothing else is blocked', async ({ page }) => {
   await start(page);
   await expect(page.locator('[data-level=warning]')).toContainText('Noto Serif Hebrew');
-  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await expect(page.getByRole('group').getByRole('button', { name: 'Save' })).toBeEnabled();
 });
