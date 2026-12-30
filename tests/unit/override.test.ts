@@ -148,6 +148,8 @@ describe.each(WORDS)('a direction set inside a raw block: %s', (_, one, two) => 
     const file = opened(`::: {.a dir='rtl' lang=he}\n${one}\n:::\n`).caret(one);
     expect(file.set('ltr').saved()).toBe(`::: {.a dir='ltr' lang=he}\n${one}\n:::\n`);
     expect(file.set('auto').saved()).toBe(`::: {.a lang=he}\n${one}\n:::\n`);
+    // Braces in a value aren't an empty list.
+    expect(opened(`::: {title="{}" dir=rtl}\n${one}\n:::\n`).caret(one).set('auto').saved()).toBe(`::: {title="{}"}\n${one}\n:::\n`);
   });
 
   test('changes the nearest one', () => {

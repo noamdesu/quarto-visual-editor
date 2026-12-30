@@ -1,6 +1,6 @@
 /** Sets the direction of paragraphs inside a raw block, by editing the `:::` lines around them. */
 import { scan, type Block } from './blocks';
-import { explicitDirection, setsOnlyLanguage, withDirection, type BlockDirection, type Direction } from './direction';
+import { explicitDirection, isBare, setsOnlyLanguage, withDirection, type BlockDirection, type Direction } from './direction';
 import { mend, SEAM } from './seams';
 
 export const NOT_PARAGRAPHS = 'Direction can be set on paragraphs. Edit this raw block as text instead';
@@ -21,8 +21,6 @@ interface Selected { from: number; to: number }
 export const covers = (selected: Selected, { from, to }: Selected): boolean =>
   selected.from <= to && selected.to >= from
   && (selected.from === selected.to || from === to || (selected.from !== to && selected.to !== from));
-
-const isBare = (attributes: string) => /\{[ \t]*\}/.test(attributes);
 
 function divOf(text: string, { from, to, unclosed }: Block): Div | undefined {
   const [open, ...rest] = text.slice(from, to).split('\n');

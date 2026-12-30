@@ -66,9 +66,12 @@ export function withDirection(attributes: string, direction: BlockDirection): st
   }, attributes);
 }
 
+/** Whether an attribute list, or a div's first line, says nothing. */
+export const isBare = (attributes: string): boolean => /^[ :]*\{\s*\}\s*$/.test(attributes);
+
 /** Whether a div does nothing but set a language and a direction, so that two in place of one mean the same. */
 export const setsOnlyLanguage = (attributes: string): boolean =>
-  /^[ :]*\{\s*\}\s*$/.test(attributes.replace(ATTRIBUTE, (whole, name: string) => (name === 'dir' || name === 'lang' ? '' : whole)));
+  isBare(attributes.replace(ATTRIBUTE, (whole, name: string) => (name === 'dir' || name === 'lang' ? '' : whole)));
 
 /** Precedence: own, container, first strong character, document, `ltr`. */
 export function resolveDirection({ own, container, document, runs }: DirectionInput): Direction {

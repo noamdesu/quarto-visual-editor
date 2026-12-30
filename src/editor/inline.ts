@@ -5,7 +5,7 @@
  * Follows Quarto 2, which is stricter than Pandoc: an unclosed `*`, `"`, `$` or `[` is an error there.
  */
 
-import { directionOf, explicitDirection, firstScript, withDirection, type BlockDirection, type Direction } from './direction';
+import { directionOf, explicitDirection, firstScript, isBare, withDirection, type BlockDirection, type Direction } from './direction';
 
 export interface Part {
   /** What the editor shows: the character itself for an escape, `\n` for any line ending. */
@@ -86,7 +86,7 @@ export function redirected(construct: string, direction: BlockDirection): { sour
   const span = construct.startsWith('[') && inner.length + 2 + attributes.length === construct.length;
   if (!explicitDirection(attributes) && (!span || direction === 'auto')) return undefined;
   const changed = withDirection(attributes, direction);
-  if (!/^\{\s*\}$/.test(changed)) return { source: construct.slice(0, -attributes.length) + changed, bare: false };
+  if (!isBare(changed)) return { source: construct.slice(0, -attributes.length) + changed, bare: false };
   return span ? { source: inner, bare: true } : { source: construct.slice(0, -attributes.length), bare: false };
 }
 export const undirected = (construct: string) => redirected(construct, 'auto');
