@@ -59,4 +59,9 @@ onShortcut({ KeyN: workspace.create, KeyO: workspace.open, KeyS: workspace.save,
 onShortcut({ KeyZ: workspace.undo, 'Shift+KeyZ': workspace.redo, KeyY: workspace.redo, 'Shift+KeyD': () => workspace.direct('rtl'), 'Shift+KeyA': () => workspace.direct('ltr') }, { edits: true });
 // The desktop side sends this when the user closes the window, and leaves the closing to it.
 window.addEventListener('close-requested', workspace.close);
+// Elsewhere the webview's own menu offers Reload, which would lose unsaved changes without asking.
+window.addEventListener('contextmenu', (event) => {
+  const { target } = event;
+  if (!(target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement))) event.preventDefault();
+});
 workspace.start();
