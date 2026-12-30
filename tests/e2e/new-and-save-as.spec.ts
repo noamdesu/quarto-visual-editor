@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { calls, canvas, caret, press, saved, start } from '../harness/window';
+import { calls, canvas, caret, hold, press, saved, start } from '../harness/window';
 
 const HEADER = '---\nformat:\n  typst:\n    citeproc: true\n---\n';
 const button = (page: Page, name: string) => page.getByRole('toolbar').getByRole('button', { name, exact: true });
@@ -71,6 +71,26 @@ for (const { language, label, name, word, n, s } of cases) {
       { command: 'document_save_target', args: { current: `/a/${name}` } },
       { command: 'document_save', args: { path: `/b/${name}`, text: `${word}\r\n`, expectedHash: null } },
       { command: 'document_save', args: { path: `/b/${name}`, text: `${word}\r\n`, expectedHash: 'two' } },
+    ]);
+  });
+
+  test(`typing goes on while Save As waits for its dialog and for the disk: ${name}`, async ({ page }) => {
+    await open(page, `${word}\n`, [{ hash: 'two' }, { hash: 'three' }], [target(`/b/${name}`)]);
+    await caret(page, word);
+    const dialog = await hold(page, 'document_save_target');
+    await press(page, 'KeyS', s.toUpperCase(), { shiftKey: true });
+    await dialog.held();
+    await page.keyboard.type('x');
+    const disk = await hold(page, 'document_save');
+    await dialog.release();
+    await disk.held();
+    await page.keyboard.type('y');
+    await disk.release();
+    await expect(page.locator('#document-name')).toHaveText(name);
+    await expect(unsaved(page)).toBeVisible();
+    expect(await saved(page)).toBe(`${word}xy\n`);
+    expect((await calls(page)).slice(2).map(({ args }) => args)).toEqual([
+      { path: `/b/${name}`, text: `${word}x\n`, expectedHash: null }, { path: `/b/${name}`, text: `${word}xy\n`, expectedHash: 'two' },
     ]);
   });
 

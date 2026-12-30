@@ -147,30 +147,39 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     if (now > before) ui.message.textContent = now === 1 ? '1 warning' : `${now} warnings`;
   }
 
+  /** Text still being composed counts too, so it is brought into the document. */
+  async function finishComposing({ editor: { view } }: OpenFile): Promise<void> {
+    if (!view.composing) return;
+    // Leaving the text ends the composition. ProseMirror reads what was composed a moment later.
+    view.dom.blur();
+    await new Promise((done) => setTimeout(done, 50));
+    view.focus();
+  }
+
   /**
-   * Nothing if the open document may go: it has no unsaved changes, or the user saved or discarded them.
-   * Otherwise what to say while it stays. A save that fails throws.
+   * Returns a check to make right before the open document goes. It gives nothing if the document may go: it has no
+   * unsaved changes, or the user saved or discarded them. Otherwise it gives what to say while the document stays.
+   * A save that fails throws. The user can type during any wait, so check again after one: discarding covers only
+   * the text it was answered about.
    */
-  async function reasonToStay(before: string): Promise<string | undefined> {
-    const view = file?.editor.view;
-    if (view?.composing) {
-      // Leaving the text ends the composition, and what was composed counts. ProseMirror reads it a moment later.
-      view.dom.blur();
-      await new Promise((done) => setTimeout(done, 50));
-      view.focus();
-    }
-    // Typing may have gone on while the file was written.
-    while (isUnsaved()) {
-      const choice = await ask(`Save your changes before ${before}?`, [
-        { id: 'save', label: 'Save' }, { id: 'discard', label: 'Discard' }, CANCEL,
-      ]);
-      if (choice === 'discard') return undefined;
-      if (choice !== 'save') return '';
-      // The user may still cancel choosing where, or load another program's version instead.
-      const outcome = await saveFile(file!);
-      if (outcome !== SAVED) return outcome;
-    }
-    return undefined;
+  function leaving(before: string): () => Promise<string | undefined> {
+    let discarded: string | undefined;
+    return async () => {
+      for (;;) {
+        if (file) await finishComposing(file);
+        if (!file || !isUnsaved() || text(file) === discarded) return undefined;
+        const choice = await ask(`Save your changes before ${before}?`, [
+          { id: 'save', label: 'Save' }, { id: 'discard', label: 'Discard' }, CANCEL,
+        ]);
+        if (choice === 'discard') discarded = text(file);
+        else if (choice !== 'save') return '';
+        else {
+          // The user may still cancel choosing where, or load another program's version instead.
+          const outcome = await saveFile(file);
+          if (outcome !== SAVED) return outcome;
+        }
+      }
+    };
   }
 
   /** Puts a document in the window. Returns how many warnings it has. */
@@ -211,7 +220,7 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
   });
 
   const create = () => run(async () => {
-    const stay = await reasonToStay('starting a new document');
+    const stay = await leaving('starting a new document')();
     if (stay !== undefined) return stay;
     show({ path: null, hash: null, text: NEW_DOCUMENT, projectMetadata: [] });
     file!.editor.commands.focus('end');
@@ -219,10 +228,20 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
   });
 
   const open = () => run(async () => {
-    const stay = await reasonToStay('opening another document');
+    const reasonToStay = leaving('opening another document');
+    const stay = await reasonToStay();
     if (stay !== undefined) return stay;
-    const chosen = await openDocument();
-    return chosen ? showOpened(chosen) : '';
+    let chosen = await openDocument();
+    while (chosen) {
+      // The system's dialog doesn't keep the user from typing.
+      const saved = file?.saved;
+      const stay = await reasonToStay();
+      if (stay !== undefined) return stay;
+      if (file?.saved === saved) return showOpened(chosen);
+      // What was just saved may be the chosen file itself.
+      chosen = await readAgain(chosen.path);
+    }
+    return '';
   });
 
   /** The document's own state changes only once the file is written. */
@@ -249,7 +268,12 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     let disk = await readAgain(path).catch(() => undefined);
     if (!disk || disk.hash === target.hash) throw refusal;
     const choices = [{ id: 'keep', label: 'Keep mine' }, { id: 'load', label: 'Load the disk version' }, CANCEL];
-    for (let again = ''; ; again = ' again') {
+    let again = '';
+    const look = (now: OpenedDocument) => {
+      again = now.hash === disk!.hash ? '' : ' again';
+      disk = now;
+    };
+    for (;;) {
       let choice = disk.text === text(target) ? 'keep' : await ask(`This file was changed${again} outside the editor, so your version was not saved.`, [{ id: 'compare', label: 'Compare' }, ...choices]);
       if (choice === 'compare') choice = await ask('Your version and the one on disk', choices, comparison(text(target), disk));
       if (choice === 'keep') {
@@ -258,17 +282,20 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
         } catch (error) {
           const now: OpenedDocument | undefined = await readAgain(path).catch(() => undefined);
           if (!now || now.hash === disk.hash) throw error;
-          disk = now;
+          look(now);
         }
       } else if (choice === 'load') {
+        const given = text(target);
         const now = await readAgain(path);
-        if (now.hash === disk.hash) {
+        await finishComposing(target);
+        // The answer covers neither another version nor what was typed while the file was read.
+        if (now.hash === disk.hash && text(target) === given) {
           show(now);
           // The focus was in the text that is gone.
           ui.canvas.querySelector<HTMLElement>('.ProseMirror')!.focus();
           return 'Loaded the disk version';
         }
-        disk = now;
+        look(now);
       } else return 'Not saved';
     }
   }
@@ -318,7 +345,7 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     closing = true;
     await run(async () => {
       closing = false;
-      const stay = await reasonToStay('closing');
+      const stay = await leaving('closing')();
       if (stay === undefined) await closeWindow();
       return stay ?? '';
     });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { calls, canvas, caret, close, closed, press, start } from '../harness/window';
+import { calls, canvas, caret, close, closed, compose, hold, press, start } from '../harness/window';
 
 const cases = [
   { language: 'Hebrew', path: '/מחקר/פרק א.qmd', name: 'פרק א.qmd', text: 'שָׁלוֹם עולם\r\n', word: 'עולם', typed: ' טוב' },
@@ -141,8 +141,7 @@ for (const { language, path, name, text, word, typed } of cases) {
   test(`text still being composed counts as a change, and is saved: ${language}`, async ({ page }) => {
     await show(page, [{ hash: 'two' }]);
     await caret(page, word);
-    const client = await page.context().newCDPSession(page);
-    await client.send('Input.imeSetComposition', { text: typed, selectionStart: typed.length, selectionEnd: typed.length });
+    await compose(page, typed);
     await close(page);
     await choose(page, 'Cancel');
     await expect(prompt(page)).toHaveCount(0);
@@ -156,20 +155,13 @@ for (const { language, path, name, text, word, typed } of cases) {
   test(`closing during a save waits for its answer, and asks only once: ${language}`, async ({ page }) => {
     await show(page, [{ hash: 'two' }]);
     await edit(page);
-    await page.evaluate(() => {
-      const internals = (window as any).__TAURI_INTERNALS__;
-      const { invoke } = internals;
-      internals.invoke = async (command: string, args: unknown) => {
-        if (command === 'document_save') await new Promise((done) => { (window as any).answer = done; });
-        return invoke(command, args);
-      };
-    });
+    const { release } = await hold(page, 'document_save');
     await press(page, 'KeyS', 's');
     await page.keyboard.type('!');
     await close(page);
     await close(page);
     expect(await closed(page)).toBe(false);
-    await page.evaluate(() => (window as any).answer());
+    await release();
     await expect(prompt(page)).toHaveCount(1);
     await choose(page, 'Cancel');
     await expect(prompt(page)).toHaveCount(0);
@@ -225,5 +217,74 @@ for (const { language, path, name, text, word, typed } of cases) {
     await open.click();
     await choose(page, 'Discard');
     await expect(page.locator('#document-name')).toHaveText('c.qmd');
+  });
+
+  /** Opens a file, doing something else while the system's dialog is up. */
+  const openWhile = async (page: Page, meanwhile: () => Promise<void>) => {
+    const { held, release } = await hold(page, 'document_open');
+    await press(page, 'KeyO', 'o');
+    await held();
+    await meanwhile();
+    await release();
+  };
+  const other = { path: '/b.qmd', text: 'x', hash: 'b' };
+
+  test(`what is typed while the Open dialog is up is asked about: ${language}`, async ({ page }) => {
+    await show(page, [], [other, other]);
+    await openWhile(page, () => edit(page));
+    await expect(prompt(page)).toHaveAccessibleName('Save your changes before opening another document?');
+    await choose(page, 'Cancel');
+    await expect(page.locator('#document-name')).toHaveText(name);
+    await expect(canvas(page)).toContainText(edited.trim());
+    await expect(page.locator('#unsaved')).toBeVisible();
+    // Discarding covers only what was there by then.
+    const { held, release } = await hold(page, 'document_open');
+    await press(page, 'KeyO', 'o');
+    await choose(page, 'Discard');
+    await held();
+    await caret(page, typed);
+    await page.keyboard.type('!');
+    await release();
+    await expect(prompt(page)).toHaveCount(1);
+    await expect(canvas(page)).toContainText(`${edited.trim()}!`);
+    await choose(page, 'Discard');
+    await expect(page.locator('#document-name')).toHaveText('b.qmd');
+    expect(await saves(page)).toEqual([]);
+  });
+
+  test(`the open file, chosen again and saved on the way, opens as it was saved: ${language}`, async ({ page }) => {
+    await show(page, [{ hash: 'two' }, { hash: 'three' }], [{ path, text, hash: 'one' }, { path, text: edited, hash: 'two' }]);
+    await openWhile(page, () => edit(page));
+    await choose(page, 'Save');
+    await expect(page.locator('#message')).toHaveText('Opened');
+    await expect(canvas(page)).toContainText(edited.trim());
+    await press(page, 'KeyS', 's');
+    await expect.poll(() => saves(page)).toEqual([{ path, text: edited, expectedHash: 'one' }, { path, text: edited, expectedHash: 'two' }]);
+  });
+
+  test(`text being composed when the Open dialog answers is asked about, and saved whole: ${language}`, async ({ page }) => {
+    await show(page, [{ hash: 'two' }], [other, other]);
+    await openWhile(page, async () => {
+      await caret(page, word);
+      await compose(page, typed);
+    });
+    await choose(page, 'Save');
+    await expect(page.locator('#document-name')).toHaveText('b.qmd');
+    expect(await saves(page)).toEqual([{ path, text: edited, expectedHash: 'one' }]);
+  });
+
+  test(`text composed while a save before closing is written is asked about: ${language}`, async ({ page }) => {
+    await show(page, [{ hash: 'two' }]);
+    await edit(page);
+    const { held, release } = await hold(page, 'document_save');
+    await close(page);
+    await choose(page, 'Save');
+    await held();
+    await compose(page, typed);
+    await release();
+    await expect(prompt(page)).toHaveCount(1);
+    expect(await closed(page)).toBe(false);
+    await choose(page, 'Cancel');
+    await expect(canvas(page)).toContainText(edited.trim() + typed);
   });
 }

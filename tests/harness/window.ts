@@ -63,3 +63,30 @@ export const saved = async (page: Page): Promise<string> => {
   await expect(page.locator('#message')).toHaveText('Saved');
   return (await calls(page)).filter(({ command }) => command === 'document_save').at(-1)!.args.text;
 };
+
+/** Holds back the answers to `command` until `release`, as a system dialog or a slow disk does. */
+export async function hold(page: Page, command: string) {
+  const gate = await page.evaluateHandle((held) => {
+    const internals = (window as any).__TAURI_INTERNALS__;
+    const { invoke } = internals;
+    const gate = { waiting: 0, open: () => {} };
+    const opened = new Promise<void>((done) => { gate.open = done; });
+    internals.invoke = async (command: string, args: unknown) => {
+      if (command === held) {
+        gate.waiting += 1;
+        await opened;
+      }
+      return invoke(command, args);
+    };
+    return gate;
+  }, command);
+  return {
+    held: () => expect.poll(() => gate.evaluate(({ waiting }) => waiting)).toBe(1),
+    release: () => gate.evaluate(({ open }) => open()),
+  };
+}
+/** Leaves `text` underlined at the caret, as an input method does before the user accepts it. */
+export async function compose(page: Page, text: string): Promise<void> {
+  const client = await page.context().newCDPSession(page);
+  await client.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+}

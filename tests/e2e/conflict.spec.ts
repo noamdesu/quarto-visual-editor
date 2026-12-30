@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { calls, canvas, caret, press, start } from '../harness/window';
+import { calls, canvas, caret, hold, press, start } from '../harness/window';
 
 const refusal = '/a.qmd: not saved, because this file was changed outside the editor';
 const languages = [
@@ -63,6 +63,22 @@ for (const { language, text, word, typed, theirs, other, later } of languages) {
     await press(page, 'KeyS', 's');
     await expect(page.locator('#message')).toHaveText('Saved');
     expect((await saves(page)).at(-1)).toEqual({ path: '/a.qmd', text: theirs, expectedHash: 'theirs' });
+  });
+
+  test(`what is typed while the disk version loads is not lost: ${language}`, async ({ page }) => {
+    await conflict(page, [changed, changed, changed], []);
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    const { held, release } = await hold(page, 'document_open');
+    await button(page, 'Load the disk version').click();
+    await held();
+    await page.keyboard.type('!');
+    await release();
+    // The answer was about the text without it.
+    await expect(page.getByRole('dialog')).toHaveAccessibleName(/^This file was changed outside the editor/);
+    await expect(canvas(page)).toContainText(`${word}${typed}!`);
+    await button(page, 'Load the disk version').click();
+    await expect(page.locator('#message')).toHaveText('Loaded the disk version');
+    await expect(canvas(page)).toContainText(other);
   });
 
   test(`a file that changes again while the choice is open is asked about again: ${language}`, async ({ page }) => {
