@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import cases from '../../fixtures/rtl/direction-cases.json';
+// @ts-expect-error plain JavaScript tool
+import { env, programs } from '../../tools/toolchain.mjs';
 
 // The two halves of the PDF direction rule, run by the Pandoc and Typst that Quarto 2 uses.
-const env = { ...process.env, PATH: [process.env.QVE_QUARTO_TOOLS, process.env.PATH].filter(Boolean).join(':') };
+programs('pandoc', 'typst');
 const filters = 'src-tauri/resources/filters';
 const named = (results: (string | null)[], of: { name: string }[]) =>
   Object.fromEntries(of.map((c, i) => [c.name, results[i]]));

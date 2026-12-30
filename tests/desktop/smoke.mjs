@@ -1,13 +1,15 @@
 // Starts the built app on real WebKitGTK through tauri-driver and checks the startup
 // screen, the settings round trip and persistence across a restart, then opens and saves
 // the whole corpus and types into three documents.
-// Needs WebKitWebDriver and tauri-driver (TAURI_DRIVER overrides its location).
+// Needs WebKitWebDriver, and the programs in tools/toolchain.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { env, programs } from '../../tools/toolchain.mjs';
 
+const found = programs('quarto', 'pandoc', 'typst', 'tauriDriver');
 const APP = resolve('target/debug/quarto-visual-editor');
 const PORT = 4444;
 const home = mkdtempSync(join(tmpdir(), 'qve-desktop-'));
@@ -17,13 +19,12 @@ const beside = join(tools, 'beside');
 mkdirSync(beside);
 const quarto = join(tools, 'q2');
 // The real programs, reached through a folder with Hebrew and Arabic in its name.
-const searched = [process.env.QVE_QUARTO_TOOLS, process.env.PATH].filter(Boolean).join(':');
-const real = (name) => realpathSync(execFileSync('which', [name], { encoding: 'utf8', env: { ...process.env, PATH: searched } }).trim());
-symlinkSync(real(process.env.QVE_QUARTO ?? 'q2'), quarto);
-for (const name of ['pandoc', 'typst']) symlinkSync(real(name), join(beside, name));
+const real = (name) => realpathSync(execFileSync('which', [name], { encoding: 'utf8', env }).trim());
+symlinkSync(real(found.quarto), quarto);
+for (const name of [found.pandoc, found.typst]) symlinkSync(real(name), join(beside, name));
 
 const choice = join(home, 'choice');
-const driver = spawn('xvfb-run', ['-a', process.env.TAURI_DRIVER ?? 'tauri-driver', '--port', `${PORT}`], {
+const driver = spawn('xvfb-run', ['-a', found.tauriDriver, '--port', `${PORT}`], {
   // A private config folder, a PATH with Pandoc and Typst but no Quarto, and X11 only: on a Wayland desktop
   // the window would otherwise open there instead of on the virtual display.
   env: {

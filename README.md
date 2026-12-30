@@ -22,7 +22,12 @@ You also need Node 22 or later, R with knitr and rmarkdown, and on PATH:
 ## Work on it
 
 - `npm run tauri dev` starts the app.
-- `npm run verify` runs every check: licenses, lint, unit, browser, Rust, render and real-desktop tests.
+- `npm run verify` runs every check: licenses, lint, unit, browser, Rust, render and real-desktop tests. It runs before each push.
+- `npm run check` runs the quick ones: types, lint, formatting and unit tests. It runs before each commit.
+- `npm run test:fuzz` makes 2,000 random edits and asks Quarto 2 whether the saved files say what the editor showed.
+- `npm run -s quarto-read -- 'צה"ל'` shows how Quarto 2 reads a piece of Markdown. It is stricter than Pandoc.
+
+`npm ci` turns the two git hooks on. The checks read these variables from the environment or from an untracked `.env.local`:
 
 | Variable | Meaning |
 |---|---|

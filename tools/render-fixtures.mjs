@@ -1,12 +1,11 @@
 // Renders the RTL and layout fixtures and checks where the text landed on the page.
-// QVE_QUARTO: the supported Quarto 2 (default: `q2` on PATH). Failures block.
-// QVE_QUARTO_TOOLS: folders holding its Pandoc and Typst, if they aren't on PATH.
-// QVE_QUARTO1: optional Quarto 1, for comparison. Reported, never blocking.
+// Quarto 2's failures block. Quarto 1 (QVE_QUARTO1) is reported for comparison, never blocking.
 import { execFile } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { delimiter, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isSupported, MINIMUM } from './quarto-version.mjs';
+import { env as toolEnv, programs } from './toolchain.mjs';
 
 const exec = promisify(execFile);
 const RIGHT = 'right';
@@ -37,7 +36,7 @@ const FIXTURES = [
     pages: ['612 x 792', '792 x 612', '612 x 792'] },
 ];
 
-async function render(binary, extraPath, out, fixture) {
+async function render(binary, base, out, fixture) {
   const [dir, name] = fixture.file.split('/');
   const cwd = join(out, name);
   rmSync(cwd, { recursive: true, force: true });
@@ -50,8 +49,7 @@ async function render(binary, extraPath, out, fixture) {
   const filters = yaml.includes('\nfilters:\n') ? '' : 'filters:\n';
   writeFileSync(qmd, `---\n${yaml}${filters}  - path: rtl.lua\n    at: pre-quarto\n---\n${body}`);
   const env = {
-    ...process.env,
-    PATH: [extraPath, process.env.PATH].filter(Boolean).join(delimiter),
+    ...base,
     TYPST_FONT_PATHS: resolve('src-tauri/resources/fonts'),
   };
   const problems = [];
@@ -109,13 +107,13 @@ async function render(binary, extraPath, out, fixture) {
   return { problems, notes };
 }
 
-async function lane(label, binary, extraPath, blocking) {
+async function lane(label, binary, base, blocking) {
   const { stdout } = await exec(binary, ['--version']);
   if (blocking && !isSupported(stdout)) {
     console.log(`${label}: ${binary} is ${stdout.trim()}, but ${MINIMUM} or later is required. Set QVE_QUARTO.`);
     return false;
   }
-  const results = await Promise.all(FIXTURES.map((f) => render(binary, extraPath, join('.verify', label), f)));
+  const results = await Promise.all(FIXTURES.map((f) => render(binary, base, join('.verify', label), f)));
   console.log(`${label}: ${stdout.trim()}${blocking ? '' : ' (non-blocking)'}`);
   results.forEach(({ problems, notes }, i) => {
     console.log(`  ${problems.length ? 'FAIL' : 'ok  '} ${FIXTURES[i].file}`);
@@ -124,9 +122,9 @@ async function lane(label, binary, extraPath, blocking) {
   return !blocking || results.every((r) => r.problems.length === 0);
 }
 
-const lanes = [lane('quarto', process.env.QVE_QUARTO ?? 'q2', process.env.QVE_QUARTO_TOOLS ?? '', true)];
+const lanes = [lane('quarto', programs('quarto', 'pandoc', 'typst').quarto, toolEnv, true)];
 if (process.env.QVE_QUARTO1) {
-  lanes.push(lane('quarto1', process.env.QVE_QUARTO1, '', false).catch((e) => {
+  lanes.push(lane('quarto1', process.env.QVE_QUARTO1, process.env, false).catch((e) => {
     console.log(`quarto1: could not run: ${e.message}`);
     return true;
   }));
