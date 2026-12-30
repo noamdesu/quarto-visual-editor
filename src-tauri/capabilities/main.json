@@ -6,6 +6,7 @@
   "permissions": [
     "allow-document-open",
     "allow-document-save",
+    "allow-document-save-target",
     "allow-environment-check",
     "allow-settings-get",
     "allow-settings-set-quarto-path"

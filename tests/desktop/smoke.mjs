@@ -1,11 +1,12 @@
 // Starts the built app on real WebKitGTK through tauri-driver and checks the startup
 // screen, the settings round trip and persistence across a restart, then opens and saves
-// the whole corpus, types into five documents, undoes and redoes the typing, and
-// checks the direction of paragraphs and raw lines.
+// the whole corpus, types into five documents, undoes and redoes the typing,
+// checks the direction of paragraphs and raw lines, and creates documents and saves them under new names.
 // Needs WebKitWebDriver, and the programs in tools/toolchain.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { env, programs } from '../../tools/toolchain.mjs';
@@ -187,10 +188,54 @@ try {
       await until(`${lang}.qmd to save`, async () => (await text('#message')) === 'Saved');
       assert.equal(readFileSync(path, 'utf8'), source.replace('S ', ' '));
     }
+    // A new document is typed in at once, asks where to go, and never replaces a file without a yes.
+    const record = join(home, 'data', JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).identifier, 'saved-files.json');
+    const recorded = (path) => JSON.parse(readFileSync(record, 'utf8'))[realpathSync(path)];
+    const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
+    const click = (selector, i = 0) => js('document.querySelectorAll(arguments[0])[arguments[1]].click()', selector, i);
+    for (const [name, word, language, i] of [['פרק א', 'שלום', 'he', 0], ['فصل١', 'مرحبا', 'ar', 1]]) {
+      const folder = join(home, `חדש جديد ${language}`);
+      mkdirSync(folder);
+      const path = join(folder, `${name}.qmd`);
+      await ctrl('n');
+      await until('the caret in the body', () => js('return document.querySelector("#document-name").textContent === "Untitled" && document.activeElement.matches(".ProseMirror") && getSelection().anchorNode?.parentElement.closest("pre") === null'));
+      await type(word);
+      await until('the word', async () => (await text('.ProseMirror p')) === word);
+      // The extension is added, and a file that already has that name is left alone until the user agrees.
+      writeFileSync(path, 'theirs');
+      writeFileSync(choice, join(folder, name));
+      const answer = async (button) => {
+        await ctrl('s');
+        await until('the question', () => js('return document.querySelector("dialog[open]") !== null'));
+        await click('dialog button', button);
+        await until('the answer', () => js('return document.querySelector("dialog") === null'));
+      };
+      await answer(0);
+      assert.equal(readFileSync(path, 'utf8'), 'theirs');
+      assert.equal(recorded(path), undefined, 'a file the app did not write was recorded');
+      await answer(1);
+      await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
+      const header = '---\nformat:\n  typst:\n    citeproc: true\n';
+      assert.equal(readFileSync(path, 'utf8'), `${header}---\n\n${word}\n`);
+      assert.equal(await text('#document-name'), `${name}.qmd`);
+      assert.equal(recorded(path), sha(path));
+      await click('#language');
+      await until('the languages', () => js('return document.querySelector("dialog[open]") !== null'));
+      await click('dialog button', i);
+      await until('the language', async () => (await text('#message')).startsWith('Language set'));
+      const other = join(folder, `${name} 2.qmd`);
+      writeFileSync(choice, other);
+      await click('#save-as');
+      await until('the copy', async () => existsSync(other) && (await text('#message')) === 'Saved');
+      assert.equal(readFileSync(other, 'utf8'), `${header}lang: ${language}\n---\n\n${word}\n`);
+      assert.equal(readFileSync(path, 'utf8'), `${header}---\n\n${word}\n`);
+      assert.deepEqual([recorded(path), recorded(other)], [sha(path), sha(other)]);
+    }
     const untouched = join(home, 'אחר.qmd');
     writeFileSync(untouched, 'שלום');
     assert.match(await save(untouched), /not opened here/);
     assert.equal(readFileSync(untouched, 'utf8'), 'שלום');
+    assert.equal(recorded(untouched), undefined);
     // The dialog plugin is for the Rust side only.
     await js('window.denied = undefined; window.__TAURI_INTERNALS__.invoke("plugin:dialog|open", { options: {} }).then(() => { window.denied = "no" }, () => { window.denied = "yes" })');
     assert.equal(await until('the refusal', () => js('return window.denied')), 'yes');

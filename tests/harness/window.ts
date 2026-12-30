@@ -4,9 +4,9 @@ import { expect, type Page } from '@playwright/test';
 
 interface Call { command: string; args: any }
 
-/** Mocked IPC: each open takes the next answer. A string is a refusal, null a cancelled dialog. An opened file inherits no metadata unless it says so. */
-export async function start(page: Page, opens: unknown[], saves: unknown[] = []) {
-  await page.addInitScript(({ opens, saves }) => {
+/** Mocked IPC: each open, save and choice of where to save takes the next answer. A string is a refusal, null a cancelled dialog. An opened file inherits no metadata unless it says so. */
+export async function start(page: Page, opens: unknown[], saves: unknown[] = [], targets: unknown[] = []) {
+  await page.addInitScript(({ opens, saves, targets }) => {
     const calls: unknown[] = ((window as any).calls = []);
     const answer = (value: unknown) => {
       if (typeof value === 'string') throw value;
@@ -17,12 +17,13 @@ export async function start(page: Page, opens: unknown[], saves: unknown[] = [])
         if (command === 'settings_get') return { quartoPath: null };
         if (command === 'environment_check') throw 'not part of this test';
         calls.push({ command, args });
+        if (command === 'document_save_target') return answer(targets.shift());
         if (command !== 'document_open') return answer(saves.shift());
         const opened = answer(opens.shift());
         return opened && { projectMetadata: [], ...opened };
       },
     };
-  }, { opens, saves });
+  }, { opens, saves, targets });
   await page.goto('/');
 }
 export const calls = (page: Page): Promise<Call[]> => page.evaluate(() => (window as any).calls);

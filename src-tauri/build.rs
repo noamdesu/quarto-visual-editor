@@ -3,6 +3,7 @@ fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
         "document_open",
         "document_save",
+        "document_save_target",
         "environment_check",
         "settings_get",
         "settings_set_quarto_path",
