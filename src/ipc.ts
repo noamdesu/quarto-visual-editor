@@ -40,6 +40,8 @@ export interface OpenedDocument {
   path: string;
   text: string;
   hash: string;
+  /** The texts of the metadata files it inherits settings from, outermost first. */
+  projectMetadata: string[];
 }
 
 /** Shows the system's open dialog. Null when the user cancels it. */

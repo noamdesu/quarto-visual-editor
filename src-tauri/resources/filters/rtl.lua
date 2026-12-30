@@ -2,7 +2,7 @@
 -- post-quarto, Quarto 2 has already turned citations into plain text.
 -- 1) Paragraph/heading direction is decided HERE, where Cite/Code/Math are still
 --    visible: explicit dir on an enclosing div or the block wins; otherwise the first
---    strong character of the block, ignoring citations, inline code and math.
+--    strong character of the block, ignoring citations, notes, inline code and math.
 -- 2) Bibliography entries (created later by citeproc) get direction from the Typst
 --    show rule in rtl-entries.typ, injected at the top of the document.
 local here = pandoc.path.directory(PANDOC_SCRIPT_FILE)
@@ -36,7 +36,7 @@ end
 local function inl_dir(inlines)
   local d
   pandoc.Inlines(inlines):walk({
-    Cite = function(_) return {} end, Code = function(_) return {} end, Math = function(_) return {} end,
+    Cite = function(_) return {} end, Note = function(_) return {} end, Code = function(_) return {} end, Math = function(_) return {} end,
   }):walk({ Str = function(s) if not d then d = strong(s.text) end end })
   return d
 end

@@ -1,39 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-
-interface Call { command: string; args: any }
-
-/** Mocked IPC: each open takes the next answer. A string is a refusal, null a cancelled dialog. */
-async function start(page: Page, opens: unknown[], saves: unknown[] = []) {
-  await page.addInitScript(({ opens, saves }) => {
-    const calls: unknown[] = ((window as any).calls = []);
-    const answer = (value: unknown) => {
-      if (typeof value === 'string') throw value;
-      return value;
-    };
-    (window as any).__TAURI_INTERNALS__ = {
-      invoke: async (command: string, args: unknown) => {
-        if (command === 'settings_get') return { quartoPath: null };
-        if (command === 'environment_check') throw 'not part of this test';
-        calls.push({ command, args });
-        return answer(command === 'document_open' ? opens.shift() : saves.shift());
-      },
-    };
-  }, { opens, saves });
-  await page.goto('/');
-}
-const calls = (page: Page): Promise<Call[]> => page.evaluate(() => (window as any).calls);
-
-/** A key press as the browser reports it under another keyboard layout. */
-const press = (page: Page, code: string, key: string, more: Pick<KeyboardEventInit, 'ctrlKey' | 'metaKey' | 'shiftKey' | 'repeat' | 'isComposing'> = {}) =>
-  page.evaluate(([code, key, more]) => {
-    const event = new KeyboardEvent('keydown', { code, key, ctrlKey: true, bubbles: true, cancelable: true, ...more });
-    (document.activeElement ?? document.body).dispatchEvent(event);
-    return event.defaultPrevented;
-  }, [code, key, more] as const);
-
-const canvas = (page: Page) => page.getByRole('region', { name: 'Document' });
-const fixture = (name: string) => readFileSync(`fixtures/corpus/${name}.qmd`, 'utf8');
+import { calls, canvas, caret, fixture, press, saved, start } from '../harness/window';
 
 const layouts = [
   { layout: 'Hebrew', o: 'ם', s: 'ד', path: '/מחקר/פרק א.qmd', name: 'פרק א.qmd', text: fixture('crlf-he'), shown: 'פסקה אחת' },
@@ -96,23 +62,6 @@ for (const language of ['he', 'ar']) {
   });
 }
 
-/** Puts the caret beside `word` in the document, as a click there does. */
-async function caret(page: Page, word: string, side: 'before' | 'after' = 'after') {
-  await canvas(page).locator('.ProseMirror').focus();
-  await canvas(page).evaluate((root, [word, side]) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const at = walker.currentNode.textContent!.indexOf(word!);
-      if (at !== -1) return getSelection()!.collapse(walker.currentNode, side === 'after' ? at + word!.length : at);
-    }
-    throw new Error(`not shown: ${word}`);
-  }, [word, side]);
-}
-const saved = async (page: Page): Promise<string> => {
-  await press(page, 'KeyS', 's');
-  await expect(page.locator('#message')).toHaveText('Saved');
-  return (await calls(page)).filter(({ command }) => command === 'document_save').at(-1)!.args.text;
-};
 const paste = (page: Page, data: Record<string, string>) => page.evaluate((data) => {
   const clipboardData = new DataTransfer();
   for (const [type, value] of Object.entries(data)) clipboardData.setData(type, value);
