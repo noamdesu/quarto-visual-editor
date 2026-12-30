@@ -69,6 +69,44 @@ test.each(readdirSync('fixtures/corpus').map((name) => name.replace('.qmd', ''))
   });
 });
 
+describe('editing a raw block', () => {
+  test.each([
+    ['a div', 'לפני -- "א"\n\n\n::: {.custom   x=\'1\'}\nשלום *עולם*  \n\n- א\n* ב\n:::\nאחרי\n', 'עולם', 'חבר'],
+    ['a shortcode', 'قبل\n\n{{< unknown  "قديم"   x=1 >}}\n\nبعد', 'قديم', 'جديد'],
+    ['a table', '| שם | عدد |\n|---|:-:|\n| א  | 1 |\n', 'א ', 'אב'],
+    ['raw Typst', 'א\n```{=typst}\n#text("مرحبا")[_x_]\n```\nב', '_x_', '*y* @z \\ $'],
+    ['front matter', '---\ntitle: "أمانة"   # تعليق\nlang: ar\n---\n\nنص\n', 'أمانة', 'دقة'],
+    ['a list', '\ufeff- אחת\r\n* שתיים\r\n\r\nסוף\r\n', 'שתיים', '**שלוש**'],
+  ])('%s is written as it was typed, and nothing else moves', (_, text, from, to) => {
+    expect(edited(text, ({ raw }) => raw(from, to))).toBe(text.replace(from, to));
+  });
+
+  test.each([
+    ['a new line takes the ending beside it', '- א\r\n- ב\r\n\r\nג\n', '- ב', '- x\n- ב', '- א\r\n- x\r\n- ב\r\n\r\nג\n'],
+    ['a new line in Arabic', '- أ\r\n- ب\r\n\r\nج\n', '- ب', '- x\n- ب', '- أ\r\n- x\r\n- ب\r\n\r\nج\n'],
+    ['mixed endings in Hebrew', '```\r\nא\nב\r\nג\n```', 'ב', 'x\nב', '```\r\nא\nx\nב\r\nג\n```'],
+    ['mixed endings stay', '```\r\nا\nب\r\nت\n```', 'ب', 'x\nب', '```\r\nا\nx\nب\r\nت\n```'],
+    ['a removed line', '::: {.a}\r\nשלום\r\nعالم\r\n:::\r\n', 'שלום\n', '', '::: {.a}\r\nعالم\r\n:::\r\n'],
+    ['an emptied Arabic block', 'أ\n\n- ب\n', '- ب', '', 'أ\n\n\n'],
+    ['an emptied block', 'א\n```\nx\n```\nب\n', '```\nx\n```', '', 'א\n\nب\n'],
+  ])('%s', (_, text, from, to, after) => expect(edited(text, ({ raw }) => raw(from, to))).toBe(after));
+
+  test('a block and the paragraphs around it can change together', () => {
+    expect(edited('שלום\n\n- א\n- ב\n\nمرحبا\n', ({ type, raw, drop }) => { type('שלום', 'a_b_'); raw('ב', 'd_e_'); drop('مرحبا'); }))
+      .toBe('a_b\\_\n\n- א\n- d_e_\n');
+  });
+
+  test.each(['\u200f', '\u2067', '\u061c'])('no bidi control is added, and none is lost: %j', (control) => {
+    const text = `::: {.a}\nשלום${control} mixed عربي${control}\n:::\n`;
+    expect(edited(text, ({ raw }) => raw('mixed', `new${control}`))).toBe(text.replace('mixed', 'new'));
+  });
+
+  test.each([['אב', 'גד'], ['أب', 'جد']])('a line moved within the block keeps its bidi control: %s', (one, two) => {
+    const line = `- ${one}\u200f x`;
+    expect(edited(`${line}\n- ${two} y\n`, ({ raw }) => raw(`${line}\n- ${two} y`, `- ${two} y\n${line}`))).toBe(`- ${two} y\n${line}\n`);
+  });
+});
+
 test.each(['מילה', 'كلمة'])('edits at both ends of a very long paragraph leave its middle alone: %s', (word) => {
   const middle = Array.from({ length: 1500 }, (_, i) => `${word}${i} \\*\u200f`).join(' ');
   expect(edited(`first ${middle} last\n`, ({ type }) => { type('first', 'a b'); type('last', 'c d'); })).toBe(`a b ${middle} c d\n`);

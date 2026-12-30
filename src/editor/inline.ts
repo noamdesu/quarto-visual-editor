@@ -41,6 +41,10 @@ const OPAQUE = [
   /\$\$[^$]+\$\$/y,
   /\$(?=[^\s$])(?:\\[^]|[^\\$])*(?<!\s)\$/y,
 ];
+/** Whether a construct is code, math, a tag or a shortcode, which run left to right whatever they hold. */
+export const isCode = (construct: string) => /^(?:[`$\\&{]|<(?!!--))/.test(construct);
+/** Whether a construct is a citation, which has a direction of its own. */
+export const isCitation = (construct: string) => /^\[?-?@/.test(construct);
 const ESCAPE = /\\[!-/:-@[-`{-~]/y;
 const ATTRIBUTES = /\{[^{}]*\}/y;
 const TARGET = /\((?:\\[^]|[^()\\]|\([^()]*\))*\)/y;

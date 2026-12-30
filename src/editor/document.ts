@@ -4,8 +4,8 @@
  */
 import { getSchema, Node, type Extensions } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { scan, type Block, type BlockKind } from './blocks';
-import { readInline } from './inline';
+import { scan, shownSource, type Block, type BlockKind } from './blocks';
+import { isCode, readInline } from './inline';
 
 export { serialize } from './save';
 
@@ -19,7 +19,7 @@ export interface QmdDocument {
 }
 
 const direction: Partial<Record<BlockKind, string>> = {
-  metadata: 'ltr', code: 'ltr', // `source` is decided line by line in app.css.
+  metadata: 'ltr', code: 'ltr', // `source` is decided line by line in app.css and raw.ts.
 };
 
 export const extensions: Extensions = [
@@ -30,7 +30,8 @@ export const extensions: Extensions = [
     content: '(text | protected)*',
     marks: '',
     whitespace: 'pre',
-    parseHTML: () => [{ tag: 'p' }],
+    // Raw blocks are copied as `pre`, and pasted into prose as text with its line breaks.
+    parseHTML: () => [{ tag: 'p' }, { tag: 'pre', preserveWhitespace: 'full' }],
     renderHTML: () => ['p', { 'data-kind': 'paragraph', dir: 'auto' }, 0],
   }),
   // A construct inside a paragraph that isn't edited visually yet. It moves and goes as one piece.
@@ -44,22 +45,26 @@ export const extensions: Extensions = [
       const source = node.attrs.source as string;
       // The paragraph's `dir="auto"` skips a bdi, and looks inside a span.
       if (/^(?:[*_~]|!?\[(?!-?@))/.test(source)) return ['span', { 'data-protected': '' }, source];
-      return ['bdi', { 'data-protected': '', dir: /^[`$\\<&{]/.test(source) ? 'ltr' : 'auto' }, source];
+      return ['bdi', { 'data-protected': '', dir: isCode(source) ? 'ltr' : 'auto' }, source];
     },
     renderText: ({ node }) => node.attrs.source as string,
   }),
-  // Any other block, as it is written. Nothing parses to it, so pasting can't add one.
+  // A raw block: any other block, as it is written. Nothing parses to it, so pasting can't add one.
   Node.create({
     name: 'source',
-    atom: true,
-    addAttributes: () => ({ kind: { default: 'source' }, text: { default: '' } }),
+    content: 'text*',
+    marks: '',
+    code: true,
+    isolating: true,
+    addAttributes: () => ({ kind: { default: 'source' } }),
     renderHTML: ({ node }) => {
       const kind = node.attrs.kind as BlockKind;
-      return ['pre', { 'data-kind': kind, dir: direction[kind] }, node.attrs.text as string];
+      return ['pre', { 'data-kind': kind, dir: direction[kind], spellcheck: kind === 'source' ? undefined : 'false' }, 0];
     },
-    renderText: ({ node }) => node.attrs.text as string,
   }),
 ];
+
+export const isRaw = (node: ProseMirrorNode | null | undefined): boolean => node?.type.name === 'source';
 
 const schema = getSchema(extensions);
 
@@ -67,7 +72,7 @@ export function parse(source: string): QmdDocument {
   const blocks = scan(source);
   const nodes = blocks.map(({ kind, from, to }) => {
     const text = source.slice(from, to);
-    return kind === 'paragraph' ? paragraph(text) : schema.node('source', { kind, text });
+    return kind === 'paragraph' ? paragraph(text) : schema.node('source', { kind }, schema.text(shownSource(text)));
   });
   // An empty file needs somewhere to type.
   return { source, blocks, root: schema.node('doc', null, nodes.length ? nodes : [schema.node('paragraph')]) };

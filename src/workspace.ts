@@ -1,6 +1,8 @@
 import { Editor } from '@tiptap/core';
 import { extensions, parse, serialize, type QmdDocument } from './editor/document';
 import { editing } from './editor/editing';
+import { rawBlocks } from './editor/raw';
+import { warnings } from './editor/warnings';
 import { openDocument, saveDocument } from './ipc';
 import { pathText } from './path-text';
 
@@ -14,6 +16,8 @@ interface Surfaces {
   save: HTMLButtonElement;
   /** Shown while the document differs from the saved file. */
   unsaved: HTMLElement;
+  /** What is broken in the document, each leading to its place. */
+  warnings: HTMLElement;
   onOpened: () => void;
 }
 
@@ -62,6 +66,36 @@ export function mountWorkspace(ui: Surfaces): { open: () => void; save: () => vo
     if (unsaved) ui.message.textContent = '';
   }
 
+  /** Returns how many there are. */
+  function showWarnings({ editor }: OpenFile): number {
+    const found = warnings(editor.state.doc);
+    const list = ui.warnings.querySelector('ul')!;
+    ui.warnings.hidden = !found.length;
+    // Rebuilt only when it changes, so that a button in use keeps the focus.
+    if (JSON.stringify(found.map(({ message }) => message)) === JSON.stringify([...list.children].map((item) => item.textContent))) return found.length;
+    list.replaceChildren(...found.map(({ message }, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = message;
+      button.addEventListener('click', () => {
+        const place = warnings(editor.state.doc)[i];
+        if (place) editor.commands.focus(place.at + 1);
+      });
+      const item = document.createElement('li');
+      item.append(button);
+      return item;
+    }));
+    return found.length;
+  }
+
+  function changed(): void {
+    showUnsaved();
+    if (!file) return;
+    const before = ui.warnings.querySelectorAll('li').length;
+    const now = showWarnings(file);
+    if (now > before) ui.message.textContent = now === 1 ? '1 warning' : `${now} warnings`;
+  }
+
   const open = () => run(async () => {
     // Asking what to do with the changes comes with #9. Until then they must not vanish.
     if (isUnsaved()) throw 'Save your changes before opening another document';
@@ -71,7 +105,7 @@ export function mountWorkspace(ui: Surfaces): { open: () => void; save: () => vo
     // The editor is built before the old one goes, so a failure leaves that one in place.
     const element = document.createElement('div');
     const editor = new Editor({
-      element, extensions: [...extensions, editing], content: opened.root.toJSON(), onUpdate: showUnsaved,
+      element, extensions: [...extensions, editing, rawBlocks], content: opened.root.toJSON(), onUpdate: changed,
       editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document text' } },
     });
     file?.editor.destroy();
@@ -81,7 +115,9 @@ export function mountWorkspace(ui: Surfaces): { open: () => void; save: () => vo
     ui.name.replaceChildren(pathText(chosen.path.split('/').at(-1)!));
     ui.save.disabled = false;
     ui.onOpened();
-    return 'Opened';
+    ui.warnings.querySelector('ul')!.replaceChildren(); // Their buttons lead into the document before this one.
+    const broken = showWarnings(file);
+    return !broken ? 'Opened' : broken === 1 ? 'Opened with a warning' : `Opened with ${broken} warnings`;
   });
 
   const save = () => run(async () => {
