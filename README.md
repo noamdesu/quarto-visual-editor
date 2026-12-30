@@ -1,7 +1,7 @@
 # quarto-visual-editor
 A visual editor for Quarto documents targeting qualitative and mixed-methods scholars. RTL-first, citation-centric, Typst-backed PDF output. MIT licensed.
 
-**Status:** M1 in progress. It checks your environment, opens `.qmd` files read-only and saves them back byte for byte; it can't edit documents yet. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
+**Status:** M1 in progress. It checks your environment, opens `.qmd` files, and lets you edit plain paragraphs, changing only the lines you touch. Everything else is shown as its source and can't be edited yet; undo comes later in M1. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
 
 ## Set up (Fedora container)
 
@@ -38,7 +38,7 @@ If the window is blank on NVIDIA, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 - `mcp/tools.json` defines the tool surface. `src-tauri/core` implements it once.
 - `src-tauri/src` exposes it to the window as Tauri commands; `qve-mcp` serves it over MCP:
   `qve-mcp --settings <file> --fonts src-tauri/resources/fonts`
-- `src` is the TypeScript frontend. `src/editor/document.ts` maps every block to its place in the original text.
+- `src` is the TypeScript frontend. `src/editor/document.ts` is the document model, and `src/editor/save.ts` writes it back by copying everything that was not edited from the original text.
 - `fixtures/corpus` holds byte-exact test documents; git never converts their line endings.
 - `src-tauri/resources` holds the bundled fonts (SIL OFL 1.1) and the Typst direction filter.
 - `docs/verification` records what was checked by hand.

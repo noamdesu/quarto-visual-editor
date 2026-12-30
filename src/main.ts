@@ -11,6 +11,7 @@ app.innerHTML = `
     <button type="button" id="open" aria-keyshortcuts="Control+O" title="Ctrl+O">Open</button>
     <button type="button" id="save" aria-keyshortcuts="Control+S" title="Ctrl+S" disabled>Save</button>
     <span id="document-name"></span>
+    <span id="unsaved" role="img" aria-label="Unsaved changes" title="Unsaved changes" hidden>●</span>
   </header>
   <main>
     <div id="error" role="alert"></div>
@@ -29,6 +30,7 @@ const workspace = mountWorkspace({
   message: find('message'),
   error: find('error'),
   save: find<HTMLButtonElement>('save'),
+  unsaved: find('unsaved'),
   onOpened: () => (environment.open = false),
 });
 find('open').addEventListener('click', workspace.open);

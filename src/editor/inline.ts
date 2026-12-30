@@ -1,0 +1,222 @@
+/**
+ * Reads the inside of a paragraph: which parts are plain text the user can edit, and which
+ * are constructs shown as protected source. The parts tile the paragraph exactly.
+ *
+ * Follows Quarto 2, which is stricter than Pandoc: an unclosed `*`, `"`, `$` or `[` is an error there.
+ */
+
+export interface Part {
+  /** What the editor shows: the character itself for an escape, `\n` for any line ending. */
+  text: string;
+  /** What the file holds. */
+  source: string;
+  protected: boolean;
+  /** For a quotation mark that belongs to a pair, the index of the part that holds the other one. */
+  pair?: number;
+}
+
+const WORD = String.raw`[\p{L}\p{M}\p{N}]`;
+const wordAtEnd = new RegExp(`${WORD}$`, 'u');
+const wordAtStart = new RegExp(`^${WORD}`, 'u');
+export const endsInWord = (text: string) => wordAtEnd.test(text);
+export const startsWithWord = (text: string) => wordAtStart.test(text);
+const isSpace = (character: string | undefined) => character === undefined || /\s/.test(character);
+
+const PIECE = new RegExp(String.raw`${WORD}+|-{2,}|\.{3,}|\r\n|[^]`, 'gu');
+/** Splits plain text into words, line endings, runs that Quarto turns into dashes or ellipses, and single other characters. */
+export const pieces = (text: string): string[] => text.match(PIECE) ?? [];
+
+/** Constructs that nothing inside them can end early. Tried in order where one may start. */
+const OPAQUE = [
+  /\\(?:\r\n|\n|\r)| {2,}(?:\r\n|\n|\r)/y, // hard line breaks
+  /\\ |\\[a-z]+(?:\{[^{}]*\})+/iy,
+  /\{\{<[^]*?>\}\}/y,
+  /<!--[^]*?-->/y,
+  /<[a-z][a-z0-9+.-]*:[^\s<>]*>|<[^\s<>@]+@[^\s<>]+>/iy,
+  /<[/!?%]?[a-z%?!][^<>]*>/iy,
+  /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/iy,
+  /\$\$[^$]+\$\$/y,
+  /\$(?=[^\s$])(?:\\[^]|[^\\$])*(?<!\s)\$/y,
+];
+const ESCAPE = /\\[!-/:-@[-`{-~]/y;
+const ATTRIBUTES = /\{[^{}]*\}/y;
+const TARGET = /\((?:\\[^]|[^()\\]|\([^()]*\))*\)/y;
+const CITATION = new RegExp(
+  String.raw`-?@(?:\{[^{}\s]+\}|[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_]|[:.#$%&+?<>~/-](?=[\p{L}\p{N}_]))*)`, 'uy');
+/** Quarto 2 counts these as part of a word, so `-_a_` and `b,_a_` are plain text. `*a*` and `__a__` aren't affected. */
+const PLAIN_UNDERSCORE = new RegExp(String.raw`(?:-|${WORD}[,;.!?@]|[\u200e\u200f])$`, 'u');
+const SCRIPT = /([~^])(?![\s~^])(?:\\[^]|[^\s~^\\])+\1/y;
+
+export function readInline(source: string): Part[] {
+  const match = (pattern: RegExp, at: number) => {
+    pattern.lastIndex = at;
+    return pattern.exec(source)?.[0].length ?? 0;
+  };
+  const before = (at: number) => source.slice(Math.max(0, at - 2), at);
+  const after = (at: number) => source.slice(at, at + 2);
+
+  // First pass: where each opaque construct, escape and bracket ends, so later searches can step over them.
+  const opaque = new Map<number, number>();
+  const escapes = new Set<number>();
+  const brackets = new Map<number, number>();
+  const open: number[] = [];
+  const unclosedCode = new Set<number>();
+  const codeEnd = (at: number) => {
+    const ticks = match(/`+/y, at);
+    if (!ticks || unclosedCode.has(ticks)) return 0;
+    for (const { 0: run, index } of source.slice(at + ticks).matchAll(/`+/g)) {
+      if (run.length !== ticks) continue;
+      const end = at + ticks + index + ticks;
+      return end + match(ATTRIBUTES, end);
+    }
+    unclosedCode.add(ticks);
+    return 0;
+  };
+  for (let at = 0; at < source.length;) {
+    if (match(ESCAPE, at)) {
+      escapes.add(at);
+      at += 2;
+      continue;
+    }
+    let end = codeEnd(at);
+    for (const pattern of OPAQUE) {
+      if (end) break;
+      const length = match(pattern, at);
+      if (length) end = at + length;
+    }
+    if (end) {
+      opaque.set(at, end);
+      at = end;
+      continue;
+    }
+    if (source[at] === '`') at += match(/`+/y, at) - 1;
+    else if (source[at] === '[') open.push(at);
+    else if (source[at] === ']' && open.length) brackets.set(open.pop()!, at + 1);
+    at += 1;
+  }
+
+  /** The end of a link, image, note, span or bracketed citation whose `[` is at `at`. */
+  const bracketEnd = (at: number) => {
+    let end = brackets.get(at);
+    if (end === undefined) return 0;
+    end += match(TARGET, end) || (brackets.get(end) ?? end) - end;
+    return end + match(ATTRIBUTES, end);
+  };
+
+  const unclosed = new Set<string>();
+  /** The end of `*text*`, `__text__`, `~~text~~` and the like. */
+  function emphasisEnd(at: number): number {
+    const mark = source[at]!;
+    if (mark !== '*' && mark !== '_' && mark !== '~') return 0;
+    let length = 1;
+    while (source[at + length] === mark) length += 1;
+    const delimiter = mark.repeat(length);
+    if (length > 3 || (mark === '~' && length !== 2) || unclosed.has(delimiter)) return 0;
+    if (isSpace(source[at + length]) || (mark === '_' && endsInWord(before(at)))) return 0;
+    if (delimiter === '_' && PLAIN_UNDERSCORE.test(source.slice(Math.max(0, at - 3), at))) return 0;
+    for (let i = at + length; i < source.length;) {
+      const skip = escapes.has(i) ? i + 2 : opaque.get(i) ?? (source[i] === '[' ? bracketEnd(i) : 0);
+      if (skip) {
+        i = skip;
+        continue;
+      }
+      let run = 0;
+      while (source[i + run] === mark) run += 1;
+      const closes = (run === length || run >= 3) && !isSpace(source[i - 1])
+        && !(mark === '_' && startsWithWord(after(i + run)));
+      if (closes) return i + Math.min(run, length);
+      i += run || 1;
+    }
+    unclosed.add(delimiter);
+    return 0;
+  }
+
+  function protectedEnd(at: number): number {
+    const known = opaque.get(at);
+    if (known) return known;
+    const character = source[at];
+    if (character === '[') return bracketEnd(at);
+    if ((character === '!' || character === '^') && source[at + 1] === '[') return bracketEnd(at + 1);
+    if ((character === '@' || character === '-') && !endsInWord(before(at))) {
+      const key = match(CITATION, at);
+      if (!key) return 0;
+      const end = at + key;
+      const locator = source[end] === ' ' ? end + 1 : end;
+      return brackets.get(locator) ?? end;
+    }
+    const script = match(SCRIPT, at);
+    return script ? at + script : emphasisEnd(at);
+  }
+
+  // Second pass: the parts themselves.
+  const parts: Part[] = [];
+  let plain = 0;
+  const flush = (to: number) => {
+    for (const piece of pieces(source.slice(plain, to))) {
+      parts.push({ text: /^[\r\n]/.test(piece) ? '\n' : piece, source: piece, protected: false });
+    }
+  };
+  for (let at = 0; at < source.length;) {
+    const end = escapes.has(at) ? at + 2 : protectedEnd(at);
+    if (!end) {
+      // Later marks of a run that opened nothing can't open anything either.
+      const mark = source[at]!;
+      do at += 1; while ('*_~`'.includes(mark) && source[at] === mark);
+      continue;
+    }
+    flush(at);
+    const piece = source.slice(at, end);
+    parts.push(escapes.has(at) ? { text: piece[1]!, source: piece, protected: false } : { text: piece, source: piece, protected: true });
+    at = plain = end;
+  }
+  flush(source.length);
+  const whole = regroup(parts);
+  pairQuotes(whole);
+  return whole;
+}
+
+/** Joins what reads as one piece on the screen though the file has an escape inside it, such as `-\-`. */
+function regroup(parts: Part[]): Part[] {
+  const whole: Part[] = [];
+  for (let i = 0; i < parts.length;) {
+    if (parts[i]!.protected) {
+      whole.push(parts[i]!);
+      i += 1;
+      continue;
+    }
+    let end = i;
+    while (end < parts.length && !parts[end]!.protected) end += 1;
+    for (const text of pieces(parts.slice(i, end).map((part) => part.text).join(''))) {
+      let source = '';
+      for (let length = 0; length < text.length; i += 1) {
+        length += parts[i]!.text.length;
+        source += parts[i]!.source;
+      }
+      whole.push({ text, source, protected: false });
+    }
+  }
+  return whole;
+}
+
+/** Whether a quotation mark between these neighbours can open, and can close, a quotation. */
+export function quoteRole(mark: string, previous: string, next: string): { opens: boolean; closes: boolean } {
+  const inWord = mark === "'" && endsInWord(previous) && startsWithWord(next);
+  return {
+    opens: !inWord && !isSpace(next[0]) && !(mark === "'" && endsInWord(previous)),
+    closes: !inWord && !isSpace(previous.at(-1)) && !(mark === "'" && startsWithWord(next)),
+  };
+}
+
+function pairQuotes(parts: Part[]): void {
+  const open = new Map<string, number>();
+  parts.forEach((part, i) => {
+    if (part.source !== '"' && part.source !== "'") return;
+    const { opens, closes } = quoteRole(part.source, parts[i - 1]?.source ?? '', parts[i + 1]?.source ?? '');
+    const opener = open.get(part.source);
+    if (closes && opener !== undefined) {
+      part.pair = opener;
+      parts[opener]!.pair = i;
+      open.delete(part.source);
+    } else if (opens) open.set(part.source, i);
+  });
+}

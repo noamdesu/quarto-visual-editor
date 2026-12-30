@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { parse, serialize } from '../../src/editor/document';
+import { readInline } from '../../src/editor/inline';
 
 const folder = 'fixtures/corpus/';
 const corpus = readdirSync(folder).map((name) => {
@@ -9,11 +10,9 @@ const corpus = readdirSync(folder).map((name) => {
   return { name, bytes, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
 });
 
-/** What the editor shows, as [kind, source] pairs. */
+/** The blocks found, as [kind, source] pairs. */
 function blocks(text: string): [string, string][] {
-  const found: [string, string][] = [];
-  parse(text).root.forEach((node) => found.push([node.attrs.kind, node.textContent]));
-  return found;
+  return parse(text).blocks.map(({ kind, from, to }) => [kind, text.slice(from, to)]);
 }
 
 describe('the corpus', () => {
@@ -40,10 +39,12 @@ describe('the corpus', () => {
   test.each(corpus)('$name: every block maps to its exact source, and only blank space is left out', ({ text }) => {
     let rest = '';
     let at = 0;
-    parse(text).root.forEach((node) => {
-      const { from, to } = node.attrs as { from: number; to: number };
+    const { blocks, root } = parse(text);
+    blocks.forEach(({ kind, from, to }, i) => {
       expect(from).toBeGreaterThanOrEqual(at);
-      expect(node.textContent).toBe(text.slice(from, to));
+      const source = text.slice(from, to);
+      if (kind === 'paragraph') expect(readInline(source).map((part) => part.source).join('')).toBe(source);
+      else expect(root.child(i).attrs).toEqual({ kind, text: source });
       rest += text.slice(at, from);
       at = to;
     });
@@ -134,9 +135,42 @@ describe('blocks', () => {
 
   test.each([
     '# כותרת', '> ציטוט', '| עמודה |', '* a', '+ a', '-', '3. a', '(a) x', '#. x', '(@ex) x', '    indented', '\tindented', ' x',
-    '$$\nx\n$$', '<div>', '![x](y.png)', '{{< pagebreak >}}', '[^1]: הערה', '[ref]: x', ': caption', '***', '+--+', 'Setext\n===', 'שם | عدد\n---|---', 'מונח\n: הגדרה', '\\begin{x}',
+    '$$\nx\n$$', '<div>', 'א\n# כותרת', 'سطر\n- بند', 'שורה\n> ציטוט', 'א\n1. ב', '![x](y.png)', '{{< pagebreak >}}', '[^1]: הערה', '[ref]: x', ': caption', '***', '+--+', 'Setext\n===', 'שם | عدد\n---|---', 'מונח\n: הגדרה', '\\begin{x}',
   ])('is kept as source: %j', (text) => expect(blocks(text)).toEqual([['source', text]]));
 
   test.each(['C# and snake_case', '2024 — שלום', '2024 — مرحبا', '-5 degrees', '#hashtag', '*נטוי* start', '[@smith2020] אומר', '@said1978 يقول', '$x$ is', '[text](url) x', '3.5 grams'])(
     'is a paragraph: %j', (text) => expect(blocks(text)).toEqual([['paragraph', text]]));
+});
+
+/** A paragraph as the editor shows it, with its protected constructs in guillemets. */
+function shown(text: string): string {
+  let line = '';
+  parse(text).root.child(0).forEach((node) => { line += node.isText ? node.text : `«${node.attrs.source}»`; });
+  return line;
+}
+
+describe('inside a paragraph', () => {
+  test('every citation and text range maps back to its exact source', () => {
+    const text = 'שָׁלוֹם [@smith2020] مرحبًا';
+    const parts = readInline(text);
+    expect(parts.filter((part) => part.protected).map((part) => part.source)).toEqual(['[@smith2020]']);
+    let at = 0;
+    const ranges = parts.map(({ source }) => [source, at, (at += source.length)] as const);
+    expect(ranges.map(([source]) => source)).toEqual(['שָׁלוֹם', ' ', '[@smith2020]', ' ', 'مرحبًا']);
+    for (const [source, from, to] of ranges) expect(text.slice(from, to)).toBe(source);
+  });
+
+  test.each([
+    ['הערה^[שוליים] וקישור אל [האתר][ref].', 'הערה«^[שוליים]» וקישור אל «[האתר][ref]».'],
+    ['@said1978 [p. 45] טוען', '«@said1978 [p. 45]» טוען'], ['(ראה @smith2020)', '(ראה «@smith2020»)'], ['نص [English]{dir=ltr} هنا', 'نص «[English]{dir=ltr}» هنا'],
+    ['א *נטוי **עבה** עוד* ב', 'א «*נטוי **עבה** עוד*» ב'], ['نص __غامق__ هنا', 'نص «__غامق__» هنا'], ['א `x*y*` ב', 'א «`x*y*`» ב'], ['س $a_b$ ص', 'س «$a_b$» ص'],
+    ['א <b>ב</b> &nbsp; ג', 'א «<b>»ב«</b>» «&nbsp;» ג'], ['ר {{< meta title >}} ש', 'ר «{{< meta title >}}» ש'], ['א  \nב\\\nג', 'א«  \n»ב«\\\n»ג'],
+    ['C# ו-snake_case, a@b.com, 2 * 3', 'C# ו-snake_case, a@b.com, 2 * 3'], ['א \\*ב\\* ג', 'א *ב* ג'], ['سطر\r\nثانٍ', 'سطر\nثانٍ'],
+  ])('%j is shown as %j', (text, line) => expect(shown(text)).toBe(line));
+
+  test.each(['*a ', '[', '`', '$a ', '{{< ', '~~a ', '"a ', '<!-- ', '[@a ', '``a` '])('a long run of %j is read at once', (piece) => {
+    const start = performance.now();
+    readInline(`${piece.repeat(5000)}א`);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });

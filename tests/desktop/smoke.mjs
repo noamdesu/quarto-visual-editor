@@ -1,6 +1,6 @@
 // Starts the built app on real WebKitGTK through tauri-driver and checks the startup
 // screen, the settings round trip and persistence across a restart, then opens and saves
-// the whole corpus.
+// the whole corpus and types into three documents.
 // Needs WebKitWebDriver and tauri-driver (TAURI_DRIVER overrides its location).
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -62,8 +62,10 @@ async function session(run) {
   const ctrl = (key) => wd('POST', `/session/${sessionId}/actions`, { actions: [{ type: 'key', id: 'keyboard', actions: [
     { type: 'keyDown', value: '\ue009' }, { type: 'keyDown', value: key }, { type: 'keyUp', value: key }, { type: 'keyUp', value: '\ue009' },
   ] }] });
+  const type = (characters) => wd('POST', `/session/${sessionId}/actions`, { actions: [{ type: 'key', id: 'keyboard',
+    actions: [...characters].flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
   const text = (selector) => js('return document.querySelector(arguments[0]).textContent', selector);
-  try { await run({ js, report, submit, ctrl, text }); } finally { await wd('DELETE', `/session/${sessionId}`); }
+  try { await run({ js, report, submit, ctrl, type, text }); } finally { await wd('DELETE', `/session/${sessionId}`); }
 }
 
 try {
@@ -93,7 +95,7 @@ try {
     await js('document.querySelector("#clear").click()');
     await report('Quarto not found');
   });
-  await session(async ({ js, ctrl, text }) => {
+  await session(async ({ js, ctrl, type, text }) => {
     const save = (path) => js(`window.saved = undefined; window.__TAURI_INTERNALS__.invoke("document_save", { path: arguments[0], text: "x", expectedHash: "" })
       .then(() => { window.saved = "saved" }, (e) => { window.saved = String(e) })`, path).then(() => until('an answer', () => js('return window.saved')));
     await until('the window', () => js('return document.querySelector("#open") !== null'));
@@ -112,6 +114,24 @@ try {
         assert.deepEqual(readFileSync(path), readFileSync(join('fixtures/corpus', name)), `${name} changed`);
       }
       assert.equal(readdirSync(documents).length, readdirSync('fixtures/corpus').length, 'a temporary file was left behind');
+    }
+    // Real typing: one word in the first paragraph changes one line on disk.
+    for (const [name, word, typed] of [['fidelity-he.qmd', 'הראשונה', ' מאוד'], ['fidelity-ar.qmd', 'الأولى', ' جدا'], ['crlf-ar.qmd', 'واحدة', ' فقط']]) {
+      const path = join(home, 'edited ערוך', name);
+      mkdirSync(join(home, 'edited ערוך'), { recursive: true });
+      cpSync(join('fixtures/corpus', name), path);
+      const original = readFileSync(path, 'utf8');
+      writeFileSync(choice, path);
+      await ctrl('o');
+      await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')) === 'Opened');
+      await js(`const p = document.querySelector('p[data-kind]'); p.closest('.ProseMirror').focus();
+        const node = p.firstChild; getSelection().collapse(node, node.data.indexOf(arguments[0]) + arguments[0].length)`, word);
+      await type(typed);
+      await until('the unsaved mark', () => js('return !document.querySelector("#unsaved").hidden'));
+      await ctrl('s');
+      await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
+      assert.equal(await js('return document.querySelector("#unsaved").hidden'), true);
+      assert.equal(readFileSync(path, 'utf8'), original.replace(word, word + typed));
     }
     const untouched = join(home, 'אחר.qmd');
     writeFileSync(untouched, 'שלום');
