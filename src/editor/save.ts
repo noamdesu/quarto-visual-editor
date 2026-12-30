@@ -5,9 +5,11 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { align } from './align';
 import { shownSource, type Block } from './blocks';
+import { withDirection, type Direction } from './direction';
 import type { QmdDocument } from './document';
-import { isBlank, isLineEnd, paragraphSource, type Piece } from './escape';
-import { pieces, readInline, type Part } from './inline';
+import { FENCE_FIRST, FENCE_LAST, lineCount, mend, SEAM } from './seams';
+import { isBlank, isHardBreak, isLineEnd, isRun, paragraphSource, type Piece } from './escape';
+import { pieces, readInline, undirected, type Part } from './inline';
 
 /** Stands between two paragraphs where parts are compared. No part can contain it. */
 const BREAK = '\0break';
@@ -22,7 +24,6 @@ function joined(parts: readonly Part[]): string {
   if (key === undefined) keys.set(parts, key = parts.map(keyOf).join(''));
   return key;
 }
-const lineCount = (gap: string) => gap.match(/\r\n|\n|\r/g)?.length ?? 0;
 
 /** What each paragraph shows. Nodes never change, so an untouched paragraph is read once. */
 const shown = new WeakMap<ProseMirrorNode, Part[]>();
@@ -53,7 +54,17 @@ function partsOf(paragraph: ProseMirrorNode): Part[] {
 }
 const isEmpty = (parts: Part[]) => parts.every((part) => !part.protected && /^[ \t\n]$/.test(part.text));
 
-interface Paragraph { parts: Part[]; from: number; to: number }
+interface Paragraph {
+  parts: Part[];
+  /** The directional div around it, if it has one, is included in `from` and `to`, and not in `inner`. */
+  direction: Direction | null;
+  from: number;
+  to: number;
+  inner: { from: number; to: number };
+}
+/** A paragraph as the editor has it now. */
+type Shown = Pick<Paragraph, 'parts' | 'direction'>;
+const text = ({ parts }: Shown) => joined(parts);
 
 /** Remembers how the original's paragraphs read, for as long as the document is open. */
 const originals = new WeakMap<readonly Block[], Paragraph[]>();
@@ -61,13 +72,20 @@ function paragraphsOf(source: string, blocks: readonly Block[]): Paragraph[] {
   let paragraphs = originals.get(blocks);
   if (!paragraphs) {
     paragraphs = blocks.filter(({ kind }) => kind === 'paragraph')
-      .map(({ from, to }) => ({ from, to, parts: readInline(source.slice(from, to)) }));
+      .map(({ from, to, wrapped }) => {
+        const inner = wrapped ?? { from, to };
+        return { from, to, inner, direction: wrapped?.direction ?? null, parts: readInline(source.slice(inner.from, inner.to)) };
+      });
     originals.set(blocks, paragraphs);
   }
   return paragraphs;
 }
 
-export function serialize({ source, blocks, root }: QmdDocument): string {
+export const serialize = (document: QmdDocument): string => write(document).saved;
+
+/** The whole file, and the inside of each paragraph in it. */
+export function write({ source, blocks, root }: QmdDocument): { saved: string; paragraphs: string[] } {
+  const written: string[] = [];
   const paragraphs = paragraphsOf(source, blocks);
   const findMoved = movedFrom(paragraphs, root);
   const start = source.startsWith('\ufeff') ? 1 : 0;
@@ -75,28 +93,32 @@ export function serialize({ source, blocks, root }: QmdDocument): string {
   let at = start; // Everything before this is in `saved`.
   let next = 0; // The next original paragraph.
   let child = 0;
+  let front = 0; // Where the front matter ends in `saved`.
   // Raw blocks are edited but never added or removed, so they divide both documents into the same stretches of paragraphs.
   for (let i = 0; i <= blocks.length; i += 1) {
     const block = blocks[i];
     if (block?.kind === 'paragraph') continue;
     const old: Paragraph[] = [];
     while (paragraphs[next] && (!block || paragraphs[next]!.from < block.from)) old.push(paragraphs[next++]!);
-    const now: Part[][] = [];
+    const now: Shown[] = [];
     for (; child < root.childCount && root.child(child).type.name === 'paragraph'; child += 1) {
       const parts = partsOf(root.child(child));
-      if (!isEmpty(parts)) now.push(parts);
+      if (!isEmpty(parts)) now.push({ parts, direction: root.child(child).attrs.direction as Direction | null });
     }
     const to = block ? block.from : source.length;
-    saved += stretch(source, old, now, findMoved, { from: at, to, after: at > start, before: block !== undefined });
+    saved += stretch(source, old, now, findMoved, written, { from: at, to, after: at > start, before: block !== undefined });
     if (block) {
       const raw = root.maybeChild(child);
       if (!raw || raw.type.name !== 'source') throw new Error('not saved, because a raw block is missing');
       child += 1;
-      saved += rawSource(source, block, raw.textContent);
+      const text = rawSource(source, block, raw.textContent);
+      const loose = (fence: RegExp) => (fence.test(source.slice(block.from, block.to)) && !fence.test(text) ? SEAM : '');
+      saved += loose(FENCE_FIRST) + text + loose(FENCE_LAST);
       at = block.to;
+      if (block.kind === 'metadata') front = saved.length;
     }
   }
-  return saved;
+  return { saved: mend(saved, endingNear(source, source.length), front), paragraphs: written };
 }
 
 /** A raw block is written exactly as it was typed. What it keeps of the original has its own line endings and bidi controls. */
@@ -140,14 +162,49 @@ function movedFrom(paragraphs: Paragraph[], root: ProseMirrorNode): FindMoved {
 /** Where a stretch lies in the source, and whether another block comes `before` its end or `after` its start. */
 interface Place { from: number; to: number; after: boolean; before: boolean }
 
-function stretch(source: string, old: Paragraph[], now: Part[][], findMoved: FindMoved, { from, to, after, before }: Place): string {
-  const kept = align(old.map(({ parts }) => joined(parts)), now.map(joined));
-  if (old.length === now.length && kept.every((index, i) => index === i)) return source.slice(from, to);
+/** For each paragraph, the original it was kept from, or -1. A change of direction alone keeps it. */
+function keptFrom(old: Paragraph[], now: Shown[]): number[] {
+  const whole = (paragraph: Shown) => `${paragraph.direction}\0${text(paragraph)}`;
+  const kept = align(old.map(whole), now.map(whole));
+  let last = -1;
+  for (let i = 0; i < now.length; i += 1) {
+    if (kept[i] !== -1) {
+      last = kept[i]!;
+      continue;
+    }
+    let end = i;
+    while (end < now.length && kept[end] === -1) end += 1;
+    const among = old.slice(last + 1, end < now.length ? kept[end] : old.length);
+    align(among.map(text), now.slice(i, end).map(text)).forEach((index, j) => { if (index !== -1) kept[i + j] = last + 1 + index; });
+    i = end - 1;
+  }
+  return kept;
+}
+
+function stretch(source: string, old: Paragraph[], now: Shown[], findMoved: FindMoved, written: string[], { from, to, after, before }: Place): string {
+  const kept = keptFrom(old, now);
+  const inside = ({ inner }: Paragraph) => source.slice(inner.from, inner.to);
+  if (old.length === now.length && kept.every((index, i) => index === i && old[i]!.direction === now[i]!.direction)) {
+    written.push(...old.map(inside));
+    return source.slice(from, to);
+  }
   const ending = endingNear(source, from);
   const separator = ending + ending;
 
-  let lead = source.slice(from, old[0]?.from ?? to);
-  let trail = old.length ? source.slice(old.at(-1)!.to, to) : '';
+  /** Puts a paragraph in the div its direction asks for: its original one, or else a new one. */
+  const wrap: Wrap = (text, direction, original) => {
+    written.push(text);
+    if (!direction || !text) return text;
+    if (!original?.direction) return `::: {dir="${direction}"}${ending}${text}${ending}:::`;
+    const open = source.slice(original.from, original.inner.from);
+    return (direction === original.direction ? open : withDirection(open, direction)) + text + source.slice(original.inner.to, original.to);
+  };
+  const seam = (...sides: (Paragraph | undefined)[]) => (sides.some((side) => side?.direction) ? SEAM : '');
+  /** What stands between an original paragraph and the one before it. */
+  const gapBefore = (index: number) => source.slice(old[index - 1]!.to, old[index]!.from) + seam(old[index - 1], old[index]);
+
+  let lead = source.slice(from, old[0]?.from ?? to) + seam(old[0]);
+  let trail = old.length ? seam(old.at(-1)) + source.slice(old.at(-1)!.to, to) : '';
   if (!now.length) {
     // One of the two gaps goes with the paragraphs. The end of the file stays as it was.
     if (after && before) return lineCount(trail) > lineCount(lead) ? trail : lead;
@@ -164,8 +221,8 @@ function stretch(source: string, old: Paragraph[], now: Part[][], findMoved: Fin
   for (let i = 0; i < now.length;) {
     if (kept[i] !== -1) {
       const index = kept[i]!;
-      if (i > 0) body += last !== -1 ? source.slice(old[index - 1]!.to, old[index]!.from) : separator;
-      body += source.slice(old[index]!.from, old[index]!.to);
+      if (i > 0) body += last !== -1 ? gapBefore(index) : separator;
+      body += wrap(inside(old[index]!), now[i]!.direction, old[index]);
       last = index;
       i += 1;
       continue;
@@ -175,23 +232,23 @@ function stretch(source: string, old: Paragraph[], now: Part[][], findMoved: Fin
     while (end < now.length && kept[end] === -1) end += 1;
     const until = end < now.length ? kept[end]! : old.length;
     const replaced = old.slice(last + 1, until);
-    if (i > 0) body += replaced.length && last !== -1 ? source.slice(old[last]!.to, replaced[0]!.from) : separator;
+    if (i > 0) body += replaced.length && last !== -1 ? gapBefore(last + 1) : separator;
     // Moved paragraphs are copied from where they were, and the rest is written between them.
     let first = i;
-    let written = 0;
+    let moved = 0;
     const write = (upTo: number) => {
       if (first === upTo) return;
-      if (written) body += separator;
-      body += rewrite(source, replaced, now.slice(first, upTo), ending);
-      written += 1;
+      if (moved) body += separator;
+      body += rewrite(replaced, now.slice(first, upTo), replaced.slice(1).map((_, k) => gapBefore(last + 2 + k)), ending, wrap);
+      moved += 1;
     };
     for (let j = i; j < end; j += 1) {
-      const original = findMoved(now[j]!);
+      const original = findMoved(now[j]!.parts);
       if (!original) continue;
       write(j);
-      if (written) body += separator;
-      body += source.slice(original.from, original.to);
-      written += 1;
+      if (moved) body += separator;
+      body += wrap(inside(original), now[j]!.direction, original);
+      moved += 1;
       first = j + 1;
     }
     write(end);
@@ -207,25 +264,57 @@ function endingNear(source: string, at: number): string {
   return before?.at(-1) ?? /\r\n|\n|\r/.exec(source)?.[0] ?? '\n';
 }
 
-function rewrite(source: string, old: Paragraph[], now: Part[][], ending: string): string {
+/** Quotation marks point at each other by their place in what was read as one text. */
+function pairUp(parts: readonly Part[], partners: Map<Part, Part>): void {
+  for (const part of parts) if (part.pair !== undefined) partners.set(part, parts[part.pair]!);
+}
+
+type Wrap = (text: string, direction: Direction | null, original?: Paragraph) => string;
+
+/** `gaps` holds what stood between the original paragraphs. */
+function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string, wrap: Wrap): string {
   const breakPart: Part = { text: BREAK, source: '', protected: false };
   const flatten = (list: Part[][]) => list.flatMap((parts, i) => (i ? [breakPart, ...parts] : parts));
-  const before = flatten(old.map(({ parts }) => parts));
-  const after = flatten(now);
-  const kept = align(before.map(keyOf), after.map(keyOf));
-  // Quotation marks point at each other by their place in their own paragraph.
+  const after = flatten(now.map(({ parts }) => parts));
+  // A span that lost its direction may show its inside now, which is kept as it was written there.
+  const still = new Set(after.map((part) => (part.protected ? part.source : '')));
   const partners = new Map<Part, Part>();
-  for (const { parts } of old) for (const part of parts) if (part.pair !== undefined) partners.set(part, parts[part.pair]!);
-  const gaps = old.slice(1).map(({ from }, i) => source.slice(old[i]!.to, from));
+  const edge: Part = { text: SEAM, source: '', protected: false };
+  const lists = old.map(({ parts }) => {
+    pairUp(parts, partners);
+    return parts.flatMap((part) => {
+      const inside = part.protected && !still.has(part.source) ? undirected(part.source) : undefined;
+      if (!inside?.bare) return [part];
+      const inner = readInline(inside.source);
+      pairUp(inner, partners);
+      return [edge, ...inner, edge];
+    });
+  });
+  const before = flatten(lists);
+  const kept = align(before.map(keyOf), after.map(keyOf));
+  // A bidi control inside a construct that changed is still in the file, and stays there.
+  const matched = new Set(kept);
+  const loose = before.flatMap((part, i) => (matched.has(i) ? [] : part.source.match(BIDI_CONTROLS) ?? []));
+  const known = (control: string) => {
+    const at = loose.indexOf(control);
+    return at === -1 ? '' : loose.splice(at, 1)[0]!;
+  };
   const gapAt = new Map<number, string>();
   before.forEach((part, i) => { if (part === breakPart) gapAt.set(i, gaps[gapAt.size]!); });
 
   const neighbour = (list: Part[], at: number) => (list[at] ? keyOf(list[at]!) : BREAK);
   let written = '';
   let paragraph: Piece[] = [];
+  let finished = 0;
+  // A paragraph keeps the div of the one its text comes from, or of the one it replaces.
+  let owner: Paragraph | undefined;
+  const ownerAt = before.map(((at) => (part: Part) => old[part === breakPart ? at++ : at])(0));
   const finish = () => {
-    written += paragraphSource(paragraph, partners);
+    owner ??= old.length === now.length ? old[finished] : undefined;
+    written += wrap(paragraphSource(paragraph, partners, ending), now[finished]!.direction, owner);
     paragraph = [];
+    owner = undefined;
+    finished += 1;
   };
   after.forEach((part, i) => {
     const index = kept[i]!;
@@ -236,6 +325,7 @@ function rewrite(source: string, old: Paragraph[], now: Part[][], ending: string
     }
     const origin = index === -1 ? undefined : before[index];
     if (origin) {
+      owner ??= ownerAt[index];
       const same = (step: number) => neighbour(before, index + step) === neighbour(after, i + step);
       const settled = same(-1) && same(1);
       let next = index;
@@ -244,9 +334,70 @@ function rewrite(source: string, old: Paragraph[], now: Part[][], ending: string
       paragraph.push({ ...origin, origin, settled, settledFar: settled && same(-2) && same(2), trailing });
       return;
     }
-    const added = part.source.replace(BIDI_CONTROLS, '').replace(/\r\n|\n|\r/g, ending);
+    const added = part.source.replace(BIDI_CONTROLS, known).replace(/\r\n|\n|\r/g, ending);
     if (added) paragraph.push({ ...part, source: added });
   });
   finish();
   return written;
+}
+
+/** Where something is in a paragraph, counted as the editor counts: a construct is one place long. */
+export interface Range { from: number; to: number }
+export const sizeOf = (part: Part) => (part.protected ? 1 : part.text.length);
+
+/**
+ * A selection without the blanks and line breaks at its edges, and with the whole of a dash or an ellipsis it cuts through.
+ * A dash at the start stays out too: `[--` marks a deletion in Quarto 2.
+ */
+export function trimmed(paragraph: ProseMirrorNode, { from, to }: Range): Range {
+  let at = 0;
+  const solid = partsOf(paragraph).flatMap((part) => {
+    const place = { from: at, to: at += sizeOf(part) };
+    const start = Math.max(from, place.from);
+    const end = Math.min(to, place.to);
+    if (start < end && isRun(part)) return [{ ...place, dash: part.text.startsWith('-') }];
+    return start < end && !isBlank(part) && !isLineEnd(part) && !isHardBreak(part) ? [{ from: start, to: end, dash: false }] : [];
+  });
+  while (solid[0]?.dash) solid.shift();
+  return solid.length ? { from: solid[0]!.from, to: solid.at(-1)!.to } : { from, to: from };
+}
+
+/** A part of a paragraph as Markdown that can stand in brackets, written as the file has it, without the directions set inside it. */
+export function phraseSource(document: QmdDocument, paragraph: ProseMirrorNode, { from, to }: Range): string {
+  const shownNow = document.root.children.filter((node) => node.type.name === 'paragraph' && !isEmpty(partsOf(node)));
+  const before = readInline(write(document).paragraphs[shownNow.indexOf(paragraph)]!);
+  const after = partsOf(paragraph);
+  const kept = align(before.map(keyOf), after.map(keyOf));
+  const partners = new Map<Part, Part>();
+  const follows = new Map<Part, Part>();
+  const read = (parts: Part[]) => {
+    pairUp(parts, partners);
+    parts.slice(1).forEach((part, i) => follows.set(parts[i]!, part));
+  };
+  read(before);
+  const phrase: Piece[] = [];
+  let at = 0;
+  after.forEach((part, i) => {
+    const start = at;
+    at += sizeOf(part);
+    if (at <= from || start >= to) return;
+    const free = part.protected ? undirected(part.source) : undefined;
+    if (free?.bare) {
+      const inner = readInline(free.source);
+      read(inner);
+      phrase.push(...inner.map((piece) => ({ ...piece, origin: piece })));
+    } else if (free) phrase.push({ ...part, text: free.source, source: free.source });
+    else if (part.protected || (from <= start && at <= to)) {
+      const origin = before[kept[i]!];
+      phrase.push(origin ? { ...origin, origin } : { ...part });
+    } else for (const text of pieces(part.text.slice(Math.max(0, from - start), to - start))) phrase.push({ text, source: text, protected: false });
+  });
+  const joins = (i: number) => phrase[i]?.origin !== undefined && follows.get(phrase[i]!.origin!) === phrase[i + 1]?.origin && phrase[i + 1] !== undefined;
+  phrase.forEach((piece, i) => {
+    // An unescaped bracket would close the phrase too soon.
+    piece.settled = joins(i - 1) && joins(i) && !/^[[\]]$/.test(piece.text);
+    piece.settledFar = piece.settled && joins(i - 2) && joins(i + 1);
+  });
+  // At the start of a span, Quarto 2 reads a lone `^` as a footnote, and these pairs as an editor's marks.
+  return paragraphSource(phrase, partners, '\n', true).replace(/^(?=\^[^\s[^]*$|\+\+|!!|>>)/, '\\');
 }

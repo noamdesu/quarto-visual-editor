@@ -61,9 +61,12 @@ async function session(run) {
   const js = (script, ...args) => wd('POST', `/session/${sessionId}/execute/sync`, { script, args });
   const report = (text) => until(text, () => js('return document.querySelector("#report").innerText.includes(arguments[0])', text));
   const submit = (path) => js('document.querySelector("#quarto-path").value = arguments[0]; document.querySelector("form").requestSubmit()', path);
-  const ctrl = (key) => wd('POST', `/session/${sessionId}/actions`, { actions: [{ type: 'key', id: 'keyboard', actions: [
-    { type: 'keyDown', value: '\ue009' }, { type: 'keyDown', value: key }, { type: 'keyUp', value: key }, { type: 'keyUp', value: '\ue009' },
-  ] }] });
+  const ctrl = (key, shift = false) => {
+    const keys = ['\ue009', ...(shift ? ['\ue008'] : []), key];
+    return wd('POST', `/session/${sessionId}/actions`, { actions: [{ type: 'key', id: 'keyboard', actions: [
+      ...keys.map((value) => ({ type: 'keyDown', value })), ...keys.toReversed().map((value) => ({ type: 'keyUp', value })),
+    ] }] });
+  };
   const type = (characters) => wd('POST', `/session/${sessionId}/actions`, { actions: [{ type: 'key', id: 'keyboard',
     actions: [...characters].flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
   const text = (selector) => js('return document.querySelector(arguments[0]).textContent', selector);
@@ -185,7 +188,21 @@ try {
       await until('the direction to follow the text', async () => (await look())[0].join() === own.join());
       await ctrl('s');
       await until(`${lang}.qmd to save`, async () => (await text('#message')) === 'Saved');
-      assert.equal(readFileSync(path, 'utf8'), source.replace('S ', ' '));
+      const typed = source.replace('S ', ' ');
+      assert.equal(readFileSync(path, 'utf8'), typed);
+      // Set by hand with the real keys, then taken away with the button.
+      const [first] = typed.split('\n');
+      for (const [act, dir, bytes] of [
+        [() => ctrl('a', true), 'ltr', typed.replace(first, `::: {dir="ltr"}\n${first}\n:::`)], [() => ctrl('d', true), 'rtl', typed.replace(first, `::: {dir="rtl"}\n${first}\n:::`)],
+        [() => js('document.querySelector("[data-direction=auto]").click()'), 'auto', typed],
+      ]) {
+        await act();
+        await until(`the direction ${dir}`, () => js('return document.querySelector(`#direction [data-direction=${arguments[0]}]`).ariaPressed === "true"', dir));
+        assert.equal((await look())[0][0], dir === 'auto' ? 'rtl' : dir);
+        await ctrl('s');
+        await until(`${lang}.qmd to save`, async () => (await text('#message')) === 'Saved');
+        assert.equal(readFileSync(path, 'utf8'), bytes);
+      }
     }
     const untouched = join(home, 'אחר.qmd');
     writeFileSync(untouched, 'שלום');

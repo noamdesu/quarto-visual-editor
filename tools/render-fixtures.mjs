@@ -31,6 +31,13 @@ const FIXTURES = [
     lines: [['كما', RIGHT], ['paragraph', LEFT], ['محمد', RIGHT], ['Pantheon', LEFT]],
   },
   {
+    // What the editor writes for directions set by hand. tests/unit/override.test.ts checks that it still does.
+    file: 'rtl/by-hand', fonts: ['NotoSerif', 'NotoSerifHebrew', 'NotoNaskhArabic'], text: [], gaps: [],
+    lines: [['Forced', RIGHT], ['משמאל', LEFT], ['محمد', RIGHT], ['closing', LEFT], ['Aside', LEFT], ['Noted', RIGHT]],
+    // Words of one line, from left to right. The phrases run against their paragraphs.
+    orders: [['محمد', 'Cdraft', 'كما'], ['Latin', 'beta', 'שלום', 'alpha', 'closing']],
+  },
+  {
     file: 'layout/landscape', fonts: ['NotoSerif', 'NotoSerifHebrew'], text: [], gaps: [],
     lines: [['לאורך', RIGHT], ['לרוחב', RIGHT], ['inside', LEFT], ['again', LEFT]],
     pages: ['612 x 792', '792 x 612', '612 x 792'] },
@@ -103,6 +110,10 @@ async function render(binary, base, out, fixture) {
       // Code blocks are inset by 8pt.
       if (Math.abs(gap) > 10) problems.push(`line with ${word} is ${gap.toFixed(0)}pt from the ${side} margin`);
     }
+  }
+  for (const order of fixture.orders ?? []) {
+    const xs = order.map((word) => words.find((w) => w.text === word)?.x0);
+    if (xs.some((x, i) => x === undefined || (i > 0 && x <= xs[i - 1]))) problems.push(`not in this order from the left: ${order.join(' ')} (${xs.join()})`);
   }
   return { problems, notes };
 }

@@ -6,7 +6,15 @@ import { explicitDirection, type Direction } from './direction';
 export type BlockKind = 'metadata' | 'code' | 'paragraph' | 'source';
 
 /** Offsets into the whole text. The line ending after a block isn't part of it. */
-export interface Block { kind: BlockKind; from: number; to: number; unclosed?: Unclosed }
+export interface Block {
+  kind: BlockKind;
+  from: number;
+  to: number;
+  unclosed?: Unclosed;
+  /** For a paragraph alone in a div that only sets its direction: that direction, and where the paragraph itself is. */
+  wrapped?: Wrapped;
+}
+export interface Wrapped { direction: Direction; from: number; to: number }
 
 /** What was opened and never closed, so that the block runs on or was read as something else. */
 export type Unclosed = 'metadata' | 'code' | 'div';
@@ -37,6 +45,7 @@ const NESTING = String.raw`(?:[ \t>]|${LIST_MARKER}(?=[ \t]))*`;
 const CODE_OPEN = new RegExp(String.raw`^(${NESTING})(\x60{3,}(?=[^\x60]*$)|~{3,})`);
 const DIV_OPEN = /^ {0,3}:{3,}[ \t]*[^\s:]/;
 const DIV_CLOSE = /^ {0,3}:{3,}[ \t]*$/;
+const ONLY_DIRECTION = /^:{3,}[ \t]*\{[ \t]*dir[ \t]*=[ \t]*(["']?)(?:rtl|ltr)\1[ \t]*\}[ \t]*$/;
 /** Constructs whose content is not Markdown and may hold blank lines, with what ends each. */
 const VERBATIM_OPEN = /^ {0,3}(?:<(script|style|pre|textarea)\b|\\begin\{([^}]+)\})/i;
 /** The line of dashes that sets a table's columns, or that frames a multiline table. */
@@ -44,7 +53,7 @@ const TABLE_COLUMNS = /^ {0,3}-{2,}(?: +-{2,})+ *$/;
 const TABLE_FRAME = /^ {0,3}-{2,}(?: +-{2,})* *$/;
 /** A first line that starts, or may start, something other than a plain paragraph. */
 const NOT_PARAGRAPH = new RegExp(
-  String.raw`^(?:[ \t>|<:]|#{1,6}(?:[ \t]|$)|${LIST_MARKER}(?:[ \t]|$)|\$\$|!\[|\{\{<|\[[^\]]+\]:|\\begin\{)`);
+  String.raw`^(?:[ \t>|<:]|#{1,6}(?:[ \t]|$)|${LIST_MARKER}(?:[ \t]|$)|\$\$|!\[|\{\{<|\[(?:\\.|[^\\[\]])+\]:|\\begin\{)`);
 /** Rules, setext underlines and table borders. */
 const RULED = /^[-=|+:*_ \t]{2,}$/;
 const DEFINITION = /^ {0,3}[:~][ \t]/;
@@ -168,6 +177,13 @@ function constructs(source: string) {
 export function scan(source: string): Block[] {
   const { lines, text, blank, codeEnd, commentEnd, delimited, found: state } = constructs(source);
   const blocks: Block[] = [];
+  const wrapped = (first: number, last: number): Wrapped | undefined => {
+    if (!ONLY_DIRECTION.test(text(first)) || last < first + 2) return undefined;
+    const { from } = lines[first + 1]!;
+    const [only, ...rest] = scan(source.slice(from, lines[last - 1]!.to));
+    if (only?.kind !== 'paragraph' || only.wrapped || rest.length) return undefined;
+    return { direction: explicitDirection(text(first))!, from: from + only.from, to: from + only.to };
+  };
   const add = (kind: BlockKind, first: number, last: number, unclosed?: Unclosed) =>
     blocks.push({ kind, from: lines[first]!.from, to: lines[last]!.to, ...(unclosed && { unclosed }) });
   for (let i = 0; i < lines.length; i += 1) {
@@ -176,7 +192,9 @@ export function scan(source: string): Block[] {
     const found = delimited(i);
     const { unclosed } = state;
     if (found) {
-      add(found[0], i, found[1], unclosed);
+      const inside = unclosed ? undefined : wrapped(i, found[1]);
+      if (inside) blocks.push({ kind: 'paragraph', from: lines[i]!.from, to: lines[found[1]]!.to, wrapped: inside });
+      else add(found[0], i, found[1], unclosed);
       i = found[1];
       continue;
     }

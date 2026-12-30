@@ -18,8 +18,7 @@ function runOf(construct: string): InlineRun {
 
 function paragraphAttributes(paragraph: ProseMirrorNode, defaults: Defaults) {
   const runs = paragraph.children.map((node): InlineRun => (node.isText ? { kind: 'text', text: node.text! } : runOf(node.attrs.source as string)));
-  // Paragraphs in a div are still raw, so none has a container or a direction of its own.
-  const dir = resolveDirection({ own: 'auto', container: null, document: defaults.dir, runs });
+  const dir = resolveDirection({ own: (paragraph.attrs.direction as Direction | null) ?? 'auto', container: null, document: defaults.dir, runs });
   return { dir, 'data-script': scriptOf(runs) ?? defaults.script ?? (dir === 'rtl' ? 'he' : 'la') };
 }
 

@@ -10,6 +10,11 @@ app.innerHTML = `
   <header role="toolbar" aria-label="Document actions">
     <button type="button" id="open" aria-keyshortcuts="Control+O" title="Ctrl+O">Open</button>
     <button type="button" id="save" aria-keyshortcuts="Control+S" title="Ctrl+S" disabled>Save</button>
+    <div id="direction" role="group" aria-label="Text direction">
+      <button type="button" data-direction="auto" disabled>Auto</button>
+      <button type="button" data-direction="rtl" aria-keyshortcuts="Control+Shift+D" title="Ctrl+Shift+D" disabled>Right-to-left</button>
+      <button type="button" data-direction="ltr" aria-keyshortcuts="Control+Shift+A" title="Ctrl+Shift+A" disabled>Left-to-right</button>
+    </div>
     <span id="document-name"></span>
     <span id="unsaved" role="img" aria-label="Unsaved changes" title="Unsaved changes" hidden>●</span>
   </header>
@@ -32,10 +37,11 @@ const workspace = mountWorkspace({
   error: find('error'),
   save: find<HTMLButtonElement>('save'),
   unsaved: find('unsaved'),
+  directions: [...find('direction').querySelectorAll('button')],
   warnings: find('warnings'),
   onOpened: () => (environment.open = false),
 });
 find('open').addEventListener('click', workspace.open);
 find('save').addEventListener('click', workspace.save);
 onShortcut({ KeyO: workspace.open, KeyS: workspace.save });
-onShortcut({ KeyZ: workspace.undo, 'Shift+KeyZ': workspace.redo, KeyY: workspace.redo }, { edits: true });
+onShortcut({ KeyZ: workspace.undo, 'Shift+KeyZ': workspace.redo, KeyY: workspace.redo, 'Shift+KeyD': () => workspace.direct('rtl'), 'Shift+KeyA': () => workspace.direct('ltr') }, { edits: true });

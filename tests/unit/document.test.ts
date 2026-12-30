@@ -62,7 +62,7 @@ describe('blocks', () => {
       ['paragraph', 'تذكر الفقرة الأولى C# و snake_case،\nمقسمة يدويًا على سطرين مع حاشية^[ملاحظة] ورابط إلى [الموقع][ref].'],
       ['source', '- first\n- second'],
       ['code', '```\nplain  code   without attributes\n```'],
-      ['source', '::: {dir="ltr"}\nAn English paragraph in a div.\n:::'],
+      ['paragraph', '::: {dir="ltr"}\nAn English paragraph in a div.\n:::'],
       ['source', '[ref]: https://example.com'],
     ]);
   });
@@ -74,7 +74,7 @@ describe('blocks', () => {
       ['paragraph', 'הפסקה הראשונה מזכירה C# ו-snake_case,\nשבורה ידנית לשתי שורות עם הערה^[הערת שוליים] וקישור אל [האתר][ref].'],
       ['source', '- first\n- second'],
       ['code', '```\nplain  code   without attributes\n```'],
-      ['source', '::: {dir="ltr"}\nAn English paragraph in a div.\n:::'],
+      ['paragraph', '::: {dir="ltr"}\nAn English paragraph in a div.\n:::'],
       ['source', '[ref]: https://example.com'],
     ]);
   });

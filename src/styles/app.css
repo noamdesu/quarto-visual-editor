@@ -27,6 +27,8 @@ main {
   border-block-end: 1px solid var(--color-border-default);
 }
 [role='toolbar'] button { font-size: var(--text-sm); padding-block: var(--space-1); }
+#direction { display: flex; gap: var(--space-1); }
+#direction button[aria-pressed='true'] { background: var(--color-bg-active); border-color: var(--color-accent); }
 #document-name { margin-inline-start: var(--space-2); font-weight: 600; }
 #unsaved { color: var(--color-semantic-warning); }
 

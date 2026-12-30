@@ -3,7 +3,9 @@ import { closeHistory, redo, undo } from '@tiptap/pm/history';
 import { extensions, parse, serialize, type QmdDocument } from './editor/document';
 import { directions } from './editor/directions';
 import { editing } from './editor/editing';
+import type { BlockDirection } from './editor/direction';
 import { undoHistory } from './editor/history';
+import { directionSet, setDirection } from './editor/override';
 import { rawBlocks } from './editor/raw';
 import { warnings } from './editor/warnings';
 import { openDocument, saveDocument } from './ipc';
@@ -19,6 +21,8 @@ interface Surfaces {
   save: HTMLButtonElement;
   /** Shown while the document differs from the saved file. */
   unsaved: HTMLElement;
+  /** Each sets the direction its `data-direction` names. */
+  directions: HTMLButtonElement[];
   /** What is broken in the document, each leading to its place. */
   warnings: HTMLElement;
   onOpened: () => void;
@@ -40,7 +44,7 @@ function explain(message: string): (string | HTMLElement)[] {
 }
 
 /** The one open document: opening it, saving it, and undoing and redoing its edits. */
-export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 'redo', () => void> {
+export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 'redo', () => void> & { direct: (direction: BlockDirection) => void } {
   let file: OpenFile | undefined;
   let busy = false;
 
@@ -91,6 +95,26 @@ export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 
     return found.length;
   }
 
+  function showDirection(editor: Editor): void {
+    const direction = directionSet(editor.state);
+    for (const button of ui.directions) button.setAttribute('aria-pressed', String(button.dataset.direction === direction));
+  }
+
+  /** Sets the direction of what is selected. */
+  function direct(direction: BlockDirection): void {
+    if (!file || file.editor.view.composing) return;
+    const { state, view } = file.editor;
+    const result = setDirection(state, file.opened, direction);
+    if (typeof result === 'string') ui.message.textContent = result;
+    else {
+      view.dispatch(result.scrollIntoView());
+      // What is typed next is a step of its own too.
+      view.dispatch(closeHistory(view.state.tr));
+    }
+    view.focus();
+  }
+  for (const button of ui.directions) button.addEventListener('click', () => direct(button.dataset.direction as BlockDirection));
+
   function changed(): void {
     showUnsaved();
     if (!file) return;
@@ -109,6 +133,7 @@ export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 
     const element = document.createElement('div');
     const editor = new Editor({
       element, extensions: [...extensions, editing, undoHistory, rawBlocks, directions.configure({ projectMetadata: chosen.projectMetadata })], content: opened.root.toJSON(), onUpdate: changed,
+      onTransaction: ({ editor }) => showDirection(editor),
       editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document text' } },
     });
     file?.editor.destroy();
@@ -117,6 +142,8 @@ export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 
     ui.canvas.hidden = false;
     ui.name.replaceChildren(pathText(chosen.path.split('/').at(-1)!));
     ui.save.disabled = false;
+    for (const button of ui.directions) button.disabled = false;
+    showDirection(editor);
     ui.onOpened();
     ui.warnings.querySelector('ul')!.replaceChildren(); // Their buttons lead into the document before this one.
     const broken = showWarnings(file);
@@ -141,5 +168,5 @@ export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 
     if (file && command(file.editor.state, file.editor.view.dispatch)) file.editor.view.focus();
   };
 
-  return { open: () => void open(), save: () => void save(), undo: () => travel(undo), redo: () => travel(redo) };
+  return { open: () => void open(), save: () => void save(), undo: () => travel(undo), redo: () => travel(redo), direct };
 }

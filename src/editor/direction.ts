@@ -39,14 +39,36 @@ export function firstScript(text: string): Script | null {
 export const scriptOf = (runs: InlineRun[]): Script | null =>
   firstScript(runs.map((run) => (run.kind === 'text' ? run.text : ' ')).join(''));
 
+const ATTRIBUTE = /([^\s={}"']+)([ \t]*=[ \t]*)("[^"]*"|'[^']*'|[^\s{}]*)/g;
+
 /** The `dir` of a Quarto attribute list, such as `{.a dir='rtl'}`, in any quoting style. */
 export function explicitDirection(attributes: string): Direction | null {
-  for (const [, name, value] of attributes.matchAll(/([^\s={}"']+)=("[^"]*"|'[^']*'|[^\s{}]*)/g)) {
+  for (const [, name, , value] of attributes.matchAll(ATTRIBUTE)) {
     const dir = value!.replace(/^(["'])(.*)\1$/, '$2');
     if (name === 'dir' && (dir === 'rtl' || dir === 'ltr')) return dir;
   }
   return null;
 }
+
+/** Sets the `dir` of an attribute list and leaves the rest as written, or takes it away for `auto`. */
+export function withDirection(attributes: string, direction: BlockDirection): string {
+  const found = [...attributes.matchAll(ATTRIBUTE)].filter(([, name]) => name === 'dir');
+  // Quarto 2 wants names and classes before it.
+  if (!found.length && direction !== 'auto') {
+    return attributes.replace(/(\{?)[ \t]*\}([^}]*)$/, (_, open: string, after: string) => `${open || ' '}dir="${direction}"}${after}`);
+  }
+  return found.reduceRight((text, { 0: whole, 2: equals, 3: value, index }) => {
+    const before = text.slice(0, index);
+    const after = text.slice(index + whole.length);
+    const quote = /^["']/.exec(value!)?.[0] ?? '';
+    if (direction !== 'auto') return `${before}dir${equals}${quote}${direction}${quote}${after}`;
+    return /[ \t]$/.test(before) ? before.trimEnd() + after : before + after.trimStart();
+  }, attributes);
+}
+
+/** Whether a div does nothing but set a language and a direction, so that two in place of one mean the same. */
+export const setsOnlyLanguage = (attributes: string): boolean =>
+  /^[ :]*\{\s*\}\s*$/.test(attributes.replace(ATTRIBUTE, (whole, name: string) => (name === 'dir' || name === 'lang' ? '' : whole)));
 
 /** Precedence: own, container, first strong character, document, `ltr`. */
 export function resolveDirection({ own, container, document, runs }: DirectionInput): Direction {

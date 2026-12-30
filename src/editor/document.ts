@@ -3,7 +3,7 @@
  * copies from it everything that wasn't edited, instead of writing Markdown anew.
  */
 import { getSchema, Node, type Extensions } from '@tiptap/core';
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import type { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
 import { scan, shownSource, type Block, type BlockKind } from './blocks';
 import { constructDirection, readInline } from './inline';
 
@@ -30,10 +30,18 @@ export const extensions: Extensions = [
     content: '(text | protected)*',
     marks: '',
     whitespace: 'pre',
+    // Set by hand or by the file. Null follows the text. A pasted page's own directions aren't the user's choice.
+    addAttributes: () => ({
+      direction: {
+        default: null,
+        parseHTML: (element) => /^(?:rtl|ltr)$/.exec(element.getAttribute('data-direction') ?? '')?.[0] ?? null,
+        renderHTML: ({ direction }) => (direction ? { 'data-direction': direction as string, dir: direction as string } : {}),
+      },
+    }),
     // Raw blocks are copied as `pre`, and pasted into prose as text with its line breaks.
     parseHTML: () => [{ tag: 'p' }, { tag: 'pre', preserveWhitespace: 'full' }],
     // `directions` puts the real direction in place of `auto`, which is for text copied elsewhere.
-    renderHTML: () => ['p', { 'data-kind': 'paragraph', dir: 'auto' }, 0],
+    renderHTML: ({ HTMLAttributes }) => ['p', { 'data-kind': 'paragraph', dir: 'auto', ...HTMLAttributes }, 0],
   }),
   // A construct inside a paragraph that isn't edited visually yet. It moves and goes as one piece.
   Node.create({
@@ -73,15 +81,19 @@ const schema = getSchema(extensions);
 
 export function parse(source: string): QmdDocument {
   const blocks = scan(source);
-  const nodes = blocks.map(({ kind, from, to }) => {
+  const nodes = blocks.map(({ kind, from, to, wrapped }) => {
+    if (kind === 'paragraph') {
+      return schema.node('paragraph', { direction: wrapped?.direction ?? null }, inlineNodes(schema, source.slice(wrapped?.from ?? from, wrapped?.to ?? to)));
+    }
     const text = source.slice(from, to);
-    return kind === 'paragraph' ? paragraph(text) : schema.node('source', { kind }, schema.text(shownSource(text)));
+    return schema.node('source', { kind }, schema.text(shownSource(text)));
   });
   // An empty file needs somewhere to type.
   return { source, blocks, root: schema.node('doc', null, nodes.length ? nodes : [schema.node('paragraph')]) };
 }
 
-function paragraph(source: string): ProseMirrorNode {
+/** What the editor shows for the inside of a paragraph. */
+export function inlineNodes(schema: Schema, source: string): ProseMirrorNode[] {
   const content: ProseMirrorNode[] = [];
   let text = '';
   const flush = () => {
@@ -97,5 +109,5 @@ function paragraph(source: string): ProseMirrorNode {
     content.push(schema.node('protected', { source: part.source }));
   }
   flush();
-  return schema.node('paragraph', null, content);
+  return content;
 }

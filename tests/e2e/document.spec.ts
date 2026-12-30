@@ -52,8 +52,9 @@ for (const language of ['he', 'ar']) {
     await start(page, [{ path: '/a.qmd', text: fixture(`fidelity-${language}`), hash: 'one' }]);
     await page.getByRole('button', { name: 'Open' }).click();
     const paragraph = canvas(page).locator('[data-kind=paragraph]');
-    await expect(paragraph).toHaveCount(1);
-    await expect(paragraph).toHaveCSS('direction', 'rtl');
+    await expect(paragraph).toHaveCount(2);
+    await expect(paragraph.first()).toHaveCSS('direction', 'rtl');
+    await expect(paragraph.last()).toHaveCSS('direction', 'ltr');
     await expect(canvas(page).locator('[data-kind=metadata]')).toHaveCSS('direction', 'ltr');
     await expect(canvas(page).locator('[data-kind=code]')).toHaveCSS('direction', 'ltr');
     await expect(canvas(page).locator('[data-kind=source]').first()).toHaveText('- first\n- second');
@@ -185,11 +186,11 @@ for (const language of ['he', 'ar']) {
     const text = fixture(`fidelity-${language}`);
     await start(page, [{ path: '/a.qmd', text, hash: 'one' }], [{ hash: 'two' }]);
     await page.getByRole('button', { name: 'Open' }).click();
-    await canvas(page).locator('p').click();
+    await canvas(page).locator('p').first().click();
     await page.keyboard.press('Control+A');
     await page.keyboard.press('Backspace');
     await page.keyboard.type('x');
-    await expect(canvas(page).locator('pre')).toHaveCount(5);
+    await expect(canvas(page).locator('pre')).toHaveCount(4);
     expect(await saved(page)).toBe(text);
   });
 }

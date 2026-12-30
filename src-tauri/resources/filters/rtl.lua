@@ -85,6 +85,12 @@ function Pandoc(doc)
   local f = io.open(pandoc.path.join({here, 'rtl-entries.typ'}), 'r'); local code = f:read('a'); f:close()
   doc.blocks = process(doc.blocks, nil):walk({ Code = function(c)
     return { pandoc.RawInline('typst', '#text(dir: ltr)['), c, pandoc.RawInline('typst', ']') }
+  end, Span = function(span)
+    -- Pandoc drops the direction of a phrase. Typst sets a run with another direction apart from the text around it.
+    local d = span.attributes.dir
+    if d ~= 'rtl' and d ~= 'ltr' then return nil end
+    span.attributes.dir = nil
+    return { pandoc.RawInline('typst', '#text(dir: ' .. d .. ')['), span, pandoc.RawInline('typst', ']') }
   end })
   doc.blocks:insert(1, pandoc.RawBlock('typst', code))
   doc.blocks:insert(1, pandoc.RawBlock('typst', font_rule(doc.meta)))
