@@ -113,6 +113,11 @@ const saved = async (page: Page): Promise<string> => {
   await expect(page.locator('#message')).toHaveText('Saved');
   return (await calls(page)).filter(({ command }) => command === 'document_save').at(-1)!.args.text;
 };
+const paste = (page: Page, data: Record<string, string>) => page.evaluate((data) => {
+  const clipboardData = new DataTransfer();
+  for (const [type, value] of Object.entries(data)) clipboardData.setData(type, value);
+  document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+}, data);
 const unsaved = (page: Page) => page.getByRole('img', { name: 'Unsaved changes' });
 
 const paragraphs = [
@@ -206,13 +211,8 @@ for (const { language, text, first, typed, second } of paragraphs) {
 
   test(`text is pasted as text, and a copied citation stays one: ${language}`, async ({ page }) => {
     await open(page);
-    const paste = (data: Record<string, string>) => page.evaluate((data) => {
-      const clipboardData = new DataTransfer();
-      for (const [type, value] of Object.entries(data)) clipboardData.setData(type, value);
-      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-    }, data);
     await caret(page, second);
-    await paste({ 'text/plain': ` *${first}*\nb\n\nc` });
+    await paste(page, { 'text/plain': ` *${first}*\nb\n\nc` });
     expect(await saved(page)).toBe(`${text} \\*${first}\\*\r\nb\r\n\r\nc`);
     const copied = await page.evaluate(async () => {
       const root = document.querySelector('.ProseMirror')!;
@@ -225,7 +225,7 @@ for (const { language, text, first, typed, second } of paragraphs) {
     });
     expect(copied['text/plain']).toContain('[@smith2020]');
     await caret(page, 'c');
-    await paste(copied);
+    await paste(page, copied);
     await expect(canvas(page).locator('[data-protected]')).toHaveCount(2);
     expect(await saved(page)).toContain(`c${text.slice(0, text.indexOf('\r\n\r\n'))}`);
   });
@@ -394,11 +394,7 @@ for (const { language, word, typed, prose } of raws) {
       return clipboardData.getData('text/html');
     });
     await caret(page, prose);
-    await page.evaluate((html) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData('text/html', html);
-      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-    }, copied);
+    await paste(page, { 'text/html': copied });
     expect(await saved(page)).toBe(`${prose}- ${word}\n\\- b [@smith2020]\n\n- ${word}\n- b\n`);
   });
 
@@ -460,6 +456,35 @@ for (const { language, z, y, text, word, typed } of undos) {
     expect(await saved(page)).toBe(edited);
   });
 
+  test(`undo brings the caret and the selection back every time, not only the first: ${language}`, async ({ page }) => {
+    await show(page, `${word} a\n\n${word} b`);
+    const selected = () => page.evaluate(() => getSelection()!.toString());
+    const goBackAndForth = async (check: () => Promise<void>) => {
+      for (let i = 0; i < 3; i += 1) {
+        await undo(page);
+        await check();
+        await caret(page, ' b'); // Looking around between the steps changes nothing.
+        await redo(page);
+      }
+      await undo(page);
+      await check();
+    };
+    await caret(page, word, 'before');
+    await page.keyboard.press('Delete');
+    await goBackAndForth(async () => {
+      await expect(unsaved(page)).toBeHidden();
+      expect(await beforeCaret(page)).toBe('');
+    });
+    // A new edit in place of the undone one has its own selection.
+    await caret(page, word, 'before');
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Shift+ArrowLeft');
+    const chosen = await selected();
+    expect(chosen).not.toBe('');
+    await page.keyboard.type('x');
+    await goBackAndForth(async () => expect(await selected()).toBe(chosen));
+    expect(await saved(page)).toBe(`${word} a\n\n${word} b`);
+  });
+
   test(`undo stops at a save made partway, however fast the typing: ${language}`, async ({ page }) => {
     await show(page);
     await caret(page, word);
@@ -493,16 +518,11 @@ for (const { language, z, y, text, word, typed } of undos) {
   test(`every kind of edit is undone to the exact source: ${language}`, async ({ page }) => {
     const content = `\ufeff${word} [@smith2020] *a*\r\n\r\n\r\n- ${word}  \r\n* b\r\n\r\n${word} end`;
     await show(page, content);
-    const paste = () => page.evaluate((text) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData('text/plain', text);
-      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-    }, `${word}\n\n${word}`);
     const edits: (() => Promise<unknown>)[] = [
       async () => { await caret(page, ' end', 'before'); await page.keyboard.press('Enter'); },
       () => page.keyboard.press('Backspace'),
       () => page.keyboard.press('Backspace'),
-      paste,
+      () => paste(page, { 'text/plain': `${word}\n\n${word}` }),
       async () => { await caret(page, `- ${word}`); await page.keyboard.press('Enter'); },
       () => page.keyboard.type(typed),
       async () => { await caret(page, ' ', 'after'); await page.keyboard.press('Delete'); await page.keyboard.press('Delete'); },

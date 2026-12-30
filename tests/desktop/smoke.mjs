@@ -133,19 +133,20 @@ try {
       const shown = () => text('.ProseMirror');
       const before = await shown();
       await type(typed);
-      await until('the unsaved mark', () => js('return !document.querySelector("#unsaved").hidden'));
-      await ctrl('s');
-      await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
-      assert.equal(await js('return document.querySelector("#unsaved").hidden'), true);
-      assert.equal(readFileSync(path, 'utf8'), original.replace(word, word + typed));
-      // However many steps the typing became, undo leads back to the same bytes, and redo to the edited ones.
-      const after = await shown();
-      for (const [key, goal, bytes] of [['z', before, original], ['y', after, original.replace(word, word + typed)]]) {
-        await until(`Ctrl+${key} to finish`, async () => (await shown()) === goal || void await ctrl(key));
+      const savesAs = async (bytes) => {
         await until('the unsaved mark', () => js('return !document.querySelector("#unsaved").hidden'));
         await ctrl('s');
         await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
+        assert.equal(await js('return document.querySelector("#unsaved").hidden'), true);
         assert.equal(readFileSync(path, 'utf8'), bytes);
+      };
+      const edited = original.replace(word, word + typed);
+      await savesAs(edited);
+      // However many steps the typing became, undo leads back to the same bytes, and redo to the edited ones.
+      const after = await shown();
+      for (const [key, goal, bytes] of [['z', before, original], ['y', after, edited]]) {
+        await until(`Ctrl+${key} to finish`, async () => (await shown()) === goal || void await ctrl(key));
+        await savesAs(bytes);
       }
     }
     const untouched = join(home, 'אחר.qmd');

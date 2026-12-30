@@ -1,6 +1,5 @@
 /** What the keyboard and the clipboard may do to a document. */
 import { Extension, type Editor } from '@tiptap/core';
-import { history } from '@tiptap/pm/history';
 import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
 import { isRaw } from './document';
@@ -49,7 +48,7 @@ export const editing = Extension.create({
     };
   },
 
-  addProseMirrorPlugins: () => [history({ depth: Infinity }), new Plugin({
+  addProseMirrorPlugins: () => [new Plugin({
     // Raw blocks are edited one at a time, and stay in place whatever the selection covered.
     filterTransaction(transaction, state) {
       if (!transaction.docChanged) return true;
