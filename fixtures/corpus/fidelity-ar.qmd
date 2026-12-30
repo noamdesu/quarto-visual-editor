@@ -1,0 +1,20 @@
+---
+title: "أمانة"   # تعليق
+lang: ar
+---
+
+تذكر الفقرة الأولى C# و snake_case،
+مقسمة يدويًا على سطرين مع حاشية^[ملاحظة] ورابط إلى [الموقع][ref].
+
+- first
+- second
+
+```
+plain  code   without attributes
+```
+
+::: {dir="ltr"}
+An English paragraph in a div.
+:::
+
+[ref]: https://example.com

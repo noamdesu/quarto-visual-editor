@@ -1,0 +1,5 @@
+*star* and _underscore_, **star** and __underscore__, ***both*** and ~~strike~~, H~2~O, x^2^.
+
+_נטוי_ ו-**מודגש** ו-__חזק__.
+
+*مائل* و __غامق__.

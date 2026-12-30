@@ -18,7 +18,8 @@ fn every_available_tool_is_implemented_and_no_planned_one_is_listed() {
     for tool in all["tools"].as_array().unwrap() {
         let name = tool["name"].as_str().unwrap();
         let result = tools::call(&context, name, &json!({ "path": null }));
-        assert_eq!(result.is_ok(), tool["status"] == "available", "{name}");
+        let implemented = result != Err(format!("unknown tool: {name}"));
+        assert_eq!(implemented, tool["status"] == "available", "{name}");
     }
 }
 
@@ -64,7 +65,7 @@ fn stdio_session() {
         .collect();
     assert_eq!(replies.len(), 7, "the notification gets no reply");
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-03-26");
-    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 5);
     assert_eq!(
         replies[2]["result"]["structuredContent"]["quartoPath"],
         "/אין/quarto"

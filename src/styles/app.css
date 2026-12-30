@@ -8,10 +8,66 @@ body {
 main {
   max-inline-size: var(--measure-prose-max);
   margin-inline: auto;
-  padding: var(--space-10) var(--space-6);
+  padding: var(--layout-prose-padding-block) var(--layout-prose-padding-inline);
 }
 
-h1 { font-size: var(--text-h2); line-height: var(--leading-tight); margin-block: 0 var(--space-6); }
+#app { display: flex; flex-direction: column; min-block-size: 100vh; }
+#app > main { flex: 1; inline-size: 100%; box-sizing: border-box; }
+
+[role='toolbar'] {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--z-toolbar);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--layout-titlebar-height);
+  padding-inline: var(--space-4);
+  background: var(--color-bg-surface);
+  border-block-end: 1px solid var(--color-border-default);
+}
+[role='toolbar'] button { font-size: var(--text-sm); padding-block: var(--space-1); }
+#document-name { margin-inline-start: var(--space-2); font-weight: 600; }
+
+#message {
+  position: sticky;
+  inset-block-end: 0;
+  min-block-size: var(--layout-status-bar-height);
+  padding-inline: var(--space-4);
+  font-size: var(--text-xs);
+  line-height: var(--layout-status-bar-height);
+  color: var(--color-text-secondary);
+  background: var(--color-bg-sidebar);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+/* Stays in the page when empty, so screen readers announce what appears in it. */
+#error:not(:empty) {
+  margin-block-end: var(--space-4);
+  border: 1px solid var(--color-trust-error-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-trust-error-bg);
+  color: var(--color-trust-error-text);
+  padding: var(--space-3) var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+summary { font-size: var(--text-h4); font-weight: 600; margin-block-end: var(--space-4); cursor: pointer; }
+
+/* The document. pre-wrap keeps every space and line break of the source visible. */
+[data-kind] { white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; margin-block: 0 var(--space-4); }
+/* The tallest of the three line heights, so no script is cramped until each paragraph gets its own (#5). */
+p[data-kind] { font: 400 var(--text-prose) / var(--leading-prose-arabic) var(--font-prose); }
+pre[data-kind] {
+  font: 400 var(--text-sm) / var(--leading-code) var(--font-mono);
+  background: var(--color-bg-code);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+}
+/* Mixed markup and prose: each line takes its own direction. */
+[data-kind='source'] { unicode-bidi: plaintext; }
+
 h2 { font-size: var(--text-h4); margin-block: var(--space-8) var(--space-2); }
 
 .status {

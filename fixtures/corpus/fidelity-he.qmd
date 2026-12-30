@@ -1,0 +1,20 @@
+---
+title: "נאמנות"   # הערה
+lang: he
+---
+
+הפסקה הראשונה מזכירה C# ו-snake_case,
+שבורה ידנית לשתי שורות עם הערה^[הערת שוליים] וקישור אל [האתר][ref].
+
+- first
+- second
+
+```
+plain  code   without attributes
+```
+
+::: {dir="ltr"}
+An English paragraph in a div.
+:::
+
+[ref]: https://example.com

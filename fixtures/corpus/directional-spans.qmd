@@ -1,0 +1,5 @@
+Text [שלום]{dir="rtl" lang="he"} and [مرحبا]{lang=ar dir=rtl}.
+
+עברית [English]{dir=ltr} המשך.
+
+عربية [English]{dir="ltr"} تتمة.

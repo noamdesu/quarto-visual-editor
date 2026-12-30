@@ -1,0 +1,26 @@
+- one
+* two
++ three
+
+3. starts at three
+4. four
+#. automatic
+
+(a) letters
+(b) more
+
+- [ ] task
+- [x] done
+
+*   wide marker
+
+    second paragraph
+
+    ```r
+    x <- 1
+
+    y <- 2
+    ```
+- לפני
+    1) בפנים
+    2) داخل

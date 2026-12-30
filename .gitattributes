@@ -1,0 +1,2 @@
+# Byte-exact test files: git must never convert their line endings.
+fixtures/corpus/* -text

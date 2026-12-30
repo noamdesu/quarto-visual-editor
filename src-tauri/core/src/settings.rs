@@ -1,9 +1,11 @@
 //! App-side settings. Never written into a document.
 
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::files;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -28,11 +30,8 @@ impl Settings {
             .parent()
             .ok_or_else(|| io::Error::other("settings path has no parent"))?;
         std::fs::create_dir_all(dir)?;
-        let temp = file.with_extension(format!("tmp-{}", std::process::id()));
-        let mut out = std::fs::File::create(&temp)?;
-        out.write_all(&serde_json::to_vec_pretty(self).map_err(io::Error::other)?)?;
-        out.write_all(b"\n")?;
-        out.sync_all()?;
-        std::fs::rename(&temp, file)
+        let mut bytes = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
+        bytes.push(b'\n');
+        files::replace(file, &bytes, || Ok(()))
     }
 }

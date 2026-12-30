@@ -1,0 +1,15 @@
+::: {dir='rtl'}
+פסקה בעברית.
+
+فقرة بالعربية.
+:::
+
+::: {dir=ltr lang="en"}
+English inside.
+:::
+
+::::: {.outer dir="rtl"}
+::: {dir="ltr"}
+Nested.
+:::
+:::::

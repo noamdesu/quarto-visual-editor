@@ -1,0 +1,142 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, expect, test } from 'vitest';
+import { parse, serialize } from '../../src/editor/document';
+
+const folder = 'fixtures/corpus/';
+const corpus = readdirSync(folder).map((name) => {
+  const bytes = readFileSync(folder + name);
+  // ignoreBOM keeps the byte order mark in the text, as document_open does.
+  return { name, bytes, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
+});
+
+/** What the editor shows, as [kind, source] pairs. */
+function blocks(text: string): [string, string][] {
+  const found: [string, string][] = [];
+  parse(text).root.forEach((node) => found.push([node.attrs.kind, node.textContent]));
+  return found;
+}
+
+describe('the corpus', () => {
+  // Keeps the coverage CORE-01.AC1 and AC7 ask for from quietly disappearing.
+  test.each<[string, RegExp]>([
+    ['CRLF', /\r\n/], ['LF', /[^\r]\n/], ['byte order mark', /^\ufeff/], ['no final newline', /[^\n]$/],
+    ['tab', /\t/], ['trailing space', /[^ ] \r?\n/], ['hard break, spaces', /\S {2}\n/], ['hard break, backslash', /\\\n/],
+    ['YAML comment', /^---\n[^]*# .*\n[^]*\n(---|\.\.\.)\n/], ['mixed list markers', /^- .*\n\* .*\n\+ /m],
+    ['star emphasis', /\*\w+\*/], ['underscore emphasis', /_\w+_/], ['pipe table', /^\|:?-/m], ['grid table', /^\+=/m],
+    ['callout', /\.callout-/], ['code cell', /```\{r\}/], ['shortcode', /\{\{</], ['raw Typst', /\{=typst\}/],
+    ['niqqud', /[\u05b0-\u05bc]/], ['Arabic diacritics', /[\u064b-\u0652]/], ['U+200F', /\u200f/], ['U+2067', /\u2067/],
+    ['lang: he', /^lang: he$/m], ['dir: rtl', /^dir: rtl$/m], ['directional div', /^::: \{dir=/m], ['directional span', /\]\{dir=/],
+  ])('covers %s', (_, pattern) => {
+    expect(corpus.length).toBeGreaterThanOrEqual(30);
+    expect(corpus.some(({ text }) => pattern.test(text))).toBe(true);
+  });
+
+  test.each(corpus)('$name survives ten parse-and-serialize cycles', ({ bytes, text }) => {
+    let current = text;
+    for (let i = 0; i < 10; i += 1) current = serialize(parse(current));
+    expect(Buffer.from(current, 'utf8').equals(bytes)).toBe(true);
+  });
+
+  test.each(corpus)('$name: every block maps to its exact source, and only blank space is left out', ({ text }) => {
+    let rest = '';
+    let at = 0;
+    parse(text).root.forEach((node) => {
+      const { from, to } = node.attrs as { from: number; to: number };
+      expect(from).toBeGreaterThanOrEqual(at);
+      expect(node.textContent).toBe(text.slice(from, to));
+      rest += text.slice(at, from);
+      at = to;
+    });
+    expect(rest + text.slice(at)).toMatch(/^\ufeff?[ \t\r\n]*$/);
+  });
+});
+
+describe('blocks', () => {
+  test('the Arabic fidelity fixture', () => {
+    const { text } = corpus.find((f) => f.name === 'fidelity-ar.qmd')!;
+    expect(blocks(text)).toEqual([
+      ['metadata', '---\ntitle: "أمانة"   # تعليق\nlang: ar\n---'],
+      ['paragraph', 'تذكر الفقرة الأولى C# و snake_case،\nمقسمة يدويًا على سطرين مع حاشية^[ملاحظة] ورابط إلى [الموقع][ref].'],
+      ['source', '- first\n- second'],
+      ['code', '```\nplain  code   without attributes\n```'],
+      ['source', '::: {dir="ltr"}\nAn English paragraph in a div.\n:::'],
+      ['source', '[ref]: https://example.com'],
+    ]);
+  });
+
+  test('the Hebrew fidelity fixture', () => {
+    const { text } = corpus.find((f) => f.name === 'fidelity-he.qmd')!;
+    expect(blocks(text)).toEqual([
+      ['metadata', '---\ntitle: "נאמנות"   # הערה\nlang: he\n---'],
+      ['paragraph', 'הפסקה הראשונה מזכירה C# ו-snake_case,\nשבורה ידנית לשתי שורות עם הערה^[הערת שוליים] וקישור אל [האתר][ref].'],
+      ['source', '- first\n- second'],
+      ['code', '```\nplain  code   without attributes\n```'],
+      ['source', '::: {dir="ltr"}\nAn English paragraph in a div.\n:::'],
+      ['source', '[ref]: https://example.com'],
+    ]);
+  });
+
+  test('CRLF and a byte order mark are not part of any block', () => {
+    expect(blocks('\ufeff---\r\nlang: ar\r\n---\r\n\r\nسطر\r\nثانٍ\r\n\r\nend')).toEqual([
+      ['metadata', '---\r\nlang: ar\r\n---'], ['paragraph', 'سطر\r\nثانٍ'], ['paragraph', 'end'],
+    ]);
+  });
+
+  test('a div reaches its own closing fence, past nested divs, code and blank lines', () => {
+    const div = ':::: {.a}\nשלום\n\n::: {.b}\nمرحبا\n:::\n\n```\n:::\n```\n::::';
+    expect(blocks(`${div}\n\nafter`)).toEqual([['source', div], ['paragraph', 'after']]);
+  });
+
+  test('code reaches a closing fence at least as long as its opening one', () => {
+    const code = '````{r}\n```\n\n# לא כותרת\n````';
+    expect(blocks(`before\n${code}\nafter`)).toEqual([['paragraph', 'before'], ['code', code], ['paragraph', 'after']]);
+  });
+
+  test('a comment with a blank line is one block', () => {
+    const comment = '<!-- הערה\n\nتعليق -->';
+    expect(blocks(`${comment}\n\nafter`)).toEqual([['source', comment], ['paragraph', 'after']]);
+  });
+
+  // Each has a blank line inside, and none of it may pass for a paragraph.
+  test.each<[string, string]>([
+    ['code', '```\n> ```\n\nשלום\n```'],
+    ['code', '```\n      ```\n\nمرحبا\n```'],
+    ['source', 'טקסט\n<!-- הערה\n\nמוסתר -->'],
+    ['source', 'نص <!-- تعليق\n\nمخفي --> تتمة'],
+    ['source', '  <!-- a\n\nhidden -->'],
+    ['source', '::: {.a}\n<!--\n:::\n\nשלום -->\n:::'],
+    ['source', '<style>\n.a{}\n\n.b{}\n</style>'],
+    ['source', '\\begin{tabular}{l}\nא\n\nب\n\\end{tabular}'],
+    ['source', '-------------\n שם     عدد\n----- -------\nא      1\n\nب      2\n-------------'],
+    ['source', '----- -------\nא      1\n\nب      2\n----- -------'],
+    ['source', '- ```r\n  x\n\n  y\n  ```'],
+  ])('%s with a blank line stays whole: %j', (kind, text) => {
+    expect(blocks(`${text}\n\nafter`)).toEqual([[kind, text], ['paragraph', 'after']]);
+  });
+
+  test('a rule between paragraphs is not a table', () => {
+    expect(blocks('א\n\n---\n\nب\n\n---\n\nג').map(([kind]) => kind)).toEqual(['paragraph', 'source', 'paragraph', 'source', 'paragraph']);
+  });
+
+  test.each(['-  ', 'i. ', '> - ', '1)\t'])('a long line of %j is read at once', (piece) => {
+    const start = performance.now();
+    parse(`${piece.repeat(25)}א`);
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+
+  test.each(['::: {.note}\nלא נסגר\n\nend', '```\nلم يغلق\n\nend'])('an unclosed fence keeps the rest together: %j', (text) => {
+    expect(blocks(text).map(([, source]) => source)).toEqual([text]);
+  });
+
+  test('front matter that never closes is not metadata', () => {
+    expect(blocks('---\ntitle: "לא\n\nBody.')).toEqual([['source', '---\ntitle: "לא'], ['paragraph', 'Body.']]);
+  });
+
+  test.each([
+    '# כותרת', '> ציטוט', '| עמודה |', '* a', '+ a', '-', '3. a', '(a) x', '#. x', '(@ex) x', '    indented', '\tindented', ' x',
+    '$$\nx\n$$', '<div>', '![x](y.png)', '{{< pagebreak >}}', '[^1]: הערה', '[ref]: x', ': caption', '***', '+--+', 'Setext\n===', 'שם | عدد\n---|---', 'מונח\n: הגדרה', '\\begin{x}',
+  ])('is kept as source: %j', (text) => expect(blocks(text)).toEqual([['source', text]]));
+
+  test.each(['C# and snake_case', '2024 — שלום', '2024 — مرحبا', '-5 degrees', '#hashtag', '*נטוי* start', '[@smith2020] אומר', '@said1978 يقول', '$x$ is', '[text](url) x', '3.5 grams'])(
+    'is a paragraph: %j', (text) => expect(blocks(text)).toEqual([['paragraph', text]]));
+});

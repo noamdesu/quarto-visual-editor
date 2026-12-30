@@ -1,0 +1,7 @@
+-	item
+
+	continued with a tab
+
+Text	with	tabs.
+
+	indented code

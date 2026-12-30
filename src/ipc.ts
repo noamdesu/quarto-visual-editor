@@ -35,3 +35,15 @@ export const checkEnvironment = () => invoke<Environment>('environment_check');
 export const getSettings = () => invoke<Settings>('settings_get');
 export const setQuartoPath = (path: string | null) =>
   invoke<Settings>('settings_set_quarto_path', { path });
+
+export interface OpenedDocument {
+  path: string;
+  text: string;
+  hash: string;
+}
+
+/** Shows the system's open dialog. Null when the user cancels it. */
+export const openDocument = () => invoke<OpenedDocument | null>('document_open');
+/** Refuses unless the file on disk still has `expectedHash`. */
+export const saveDocument = (path: string, text: string, expectedHash: string) =>
+  invoke<{ hash: string }>('document_save', { path, text, expectedHash });

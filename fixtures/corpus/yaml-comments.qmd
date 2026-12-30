@@ -1,0 +1,16 @@
+---
+# leading comment
+title:   'Spaced'      # trailing comment
+author:
+    - name: "כהן, דנה"   # Hebrew
+    - {name: سعيد, orcid: 0000-0000}
+abstract: |
+  A block scalar.
+
+  With a blank line and --- inside.
+format:
+  typst:
+    citeproc:   true
+...
+
+Body.

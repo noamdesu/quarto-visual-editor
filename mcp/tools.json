@@ -29,9 +29,9 @@
     },
     {
       "name": "document_open",
-      "status": "planned",
+      "status": "available",
       "milestone": "M1",
-      "description": "Read a .qmd as exact bytes plus a content hash.",
+      "description": "Read a .qmd file: its exact text, including any byte order mark and line endings, plus the SHA-256 of its bytes. In the editor window the path comes from the system's open dialog.",
       "inputSchema": {
         "type": "object",
         "properties": { "path": { "type": "string" } },
@@ -41,9 +41,9 @@
     },
     {
       "name": "document_save",
-      "status": "planned",
+      "status": "available",
       "milestone": "M1",
-      "description": "Save atomically. Refuses if the file no longer matches expectedHash.",
+      "description": "Save a .qmd file atomically and return its new hash. Refuses if the file no longer matches expectedHash; null means the file must not exist yet. The editor window can save only files it opened.",
       "inputSchema": {
         "type": "object",
         "properties": {
