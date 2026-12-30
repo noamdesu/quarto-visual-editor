@@ -67,3 +67,10 @@ export function warnings(root: ProseMirrorNode): Warning[] {
   });
   return list;
 }
+
+/** What is wrong with the front matter, if the document starts with any. */
+export function frontMatterProblem(root: ProseMirrorNode): string | undefined {
+  const first = root.firstChild;
+  const message = first && isRaw(first) ? problem(first, '') : undefined;
+  return message === UNCLOSED.metadata || first?.attrs.kind === 'metadata' ? message : undefined;
+}

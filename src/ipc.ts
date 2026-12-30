@@ -48,6 +48,19 @@ export interface OpenedDocument {
 export const openDocument = () => invoke<OpenedDocument | null>('document_open');
 /** Reads a file that was opened here again, as it is on disk now. */
 export const readAgain = (path: string) => invoke<OpenedDocument>('document_open', { path });
-/** Refuses unless the file on disk still has `expectedHash`. */
-export const saveDocument = (path: string, text: string, expectedHash: string) =>
-  invoke<{ hash: string }>('document_save', { path, text, expectedHash });
+/** Refuses unless the file on disk still has `expectedHash`. Null means there must be no file yet. */
+export const saveDocument = (path: string, text: string, expectedHash: string | null) =>
+  invoke<{ hash: string; notRecorded?: string | null }>('document_save', { path, text, expectedHash });
+
+export interface SaveTarget {
+  path: string;
+  /** Whether `.qmd` was added to the name, so that the dialog asked nothing about a file that has it. */
+  renamed: boolean;
+  /** The hash of the file already there. */
+  hash: string | null;
+  /** Whether that is the document's present file. */
+  isCurrent: boolean;
+}
+
+/** Shows the system's save dialog, starting at the document's present path. Null when the user cancels it. */
+export const chooseSaveTarget = (current: string | null) => invoke<SaveTarget | null>('document_save_target', { current });

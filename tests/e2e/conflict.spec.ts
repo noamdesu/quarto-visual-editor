@@ -92,6 +92,17 @@ for (const { language, text, word, typed, theirs, other, later } of languages) {
     await expect(page.getByRole('img', { name: 'Unsaved changes' })).toBeVisible();
   });
 
+  test(`Save As over the open file asks as saving does: ${language}`, async ({ page }) => {
+    await start(page, [{ path: '/a.qmd', text, hash: 'one' }, changed], [refusal, { hash: 'two' }], [{ path: '/a.qmd', renamed: false, hash: 'theirs', isCurrent: true }]);
+    await page.getByRole('button', { name: 'Open' }).click();
+    await caret(page, word);
+    await page.keyboard.type(typed);
+    await page.getByRole('button', { name: 'Save As…' }).click();
+    await button(page, 'Keep mine').click();
+    await expect(page.locator('#message')).toHaveText('Saved');
+    expect(await saves(page)).toEqual(['one', 'theirs'].map((expectedHash) => ({ path: '/a.qmd', text: mine, expectedHash })));
+  });
+
   test(`the same change made on both sides is no conflict: ${language}`, async ({ page }) => {
     await conflict(page, [{ path: '/a.qmd', text: mine, hash: 'same' }], [{ hash: 'same' }]);
     await expect(page.locator('#message')).toHaveText('Saved');

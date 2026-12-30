@@ -498,7 +498,7 @@ for (const { language, z, y, text, word, typed } of undos) {
     await show(page);
     await caret(page, word);
     await page.keyboard.type(typed);
-    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('#message')).toHaveText('Saved');
     await caret(page, word + typed);
     await page.keyboard.type('!');
@@ -603,7 +603,7 @@ for (const { name, other, text } of [{ name: 'ראשון.qmd', other: 'שני.qm
 
 test('nothing is saved before a document is open', async ({ page }) => {
   await start(page, []);
-  await expect(page.getByRole('toolbar').getByRole('button', { name: 'Save' })).toBeDisabled();
+  await expect(page.getByRole('toolbar').getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   for (const key of ['ד', 'س']) expect(await press(page, 'KeyS', key)).toBe(true);
   expect(await calls(page)).toEqual([]);
 });

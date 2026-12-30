@@ -80,6 +80,54 @@ pub fn save(path: &Path, text: &str, expected: Option<&str>) -> io::Result<Strin
     Ok(hash(text.as_bytes()))
 }
 
+/// What a save under a new name would meet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Target {
+    /// The chosen path, with `.qmd` added if it was missing.
+    pub path: PathBuf,
+    /// Whether it was added, so that whoever chose the path hasn't seen this one.
+    pub renamed: bool,
+    /// The hash of the file that is already there.
+    pub hash: Option<String>,
+    /// Whether that file is the document's present one, by whatever name.
+    pub is_current: bool,
+}
+
+pub fn save_target(chosen: &Path, current: Option<&Path>) -> io::Result<Target> {
+    let renamed = !is_document(chosen);
+    let mut path = chosen.as_os_str().to_owned();
+    if renamed {
+        path.push(".qmd");
+    }
+    let path = PathBuf::from(path);
+    let hash = hash_of(&path)?;
+    let is_current = hash.is_some()
+        && current
+            .and_then(|current| current.canonicalize().ok())
+            .is_some_and(|current| path.canonicalize().is_ok_and(|path| path == current));
+    Ok(Target {
+        path,
+        renamed,
+        hash,
+        is_current,
+    })
+}
+
+pub fn is_document(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("qmd"))
+}
+
+/// `None` if there is no file.
+fn hash_of(path: &Path) -> io::Result<Option<String>> {
+    match read(path) {
+        Ok(bytes) => Ok(Some(hash(&bytes))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 fn read(path: &Path) -> io::Result<Vec<u8>> {
     // Reading a pipe or a device could wait forever.
     if !std::fs::metadata(path)?.is_file() {

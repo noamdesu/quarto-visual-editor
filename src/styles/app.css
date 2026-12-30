@@ -166,6 +166,19 @@ dialog::backdrop { background: rgb(0 0 0 / 40%); }
 .status + .status { margin-block-start: var(--space-2); }
 .status .code { overflow-wrap: anywhere; font-weight: 600; }
 
+dialog {
+  max-inline-size: 30rem;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-elevated);
+  color: inherit;
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-5);
+  overflow-wrap: anywhere;
+}
+dialog p { margin-block: 0 var(--space-5); }
+.choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
 .path-form { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .path-form label { flex-basis: 100%; }
 .path-form input {
@@ -186,6 +199,6 @@ button {
   border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-4);
 }
-button:hover:not(:disabled) { background: var(--color-bg-hover); }
-button:disabled { color: var(--color-text-disabled); }
+button:hover:not(:disabled, [aria-disabled='true']) { background: var(--color-bg-hover); }
+button:is(:disabled, [aria-disabled='true']) { color: var(--color-text-disabled); }
 :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }

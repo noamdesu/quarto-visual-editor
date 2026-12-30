@@ -7,5 +7,6 @@ pub mod files;
 pub mod host;
 pub mod process;
 pub mod quarto;
+pub mod saved;
 pub mod settings;
 pub mod tools;

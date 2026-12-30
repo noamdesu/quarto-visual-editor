@@ -43,7 +43,7 @@
       "name": "document_save",
       "status": "available",
       "milestone": "M1",
-      "description": "Save a .qmd file atomically and return its new hash. Refuses if the file no longer matches expectedHash, also when it changes during the save; null means the file must not exist yet. After a refusal, open the file again to see what changed. Its new hash then allows replacing exactly that version. The editor window can save only files it opened.",
+      "description": "Save a .qmd file atomically and return its new hash. Refuses if the file no longer matches expectedHash, also when it changes during the save; null means the file must not exist yet. After a refusal, open the file again to see what changed. Its new hash then allows replacing exactly that version. A save made in the editor window is recorded in app data, by canonical path and hash; notRecorded says why if that failed. Saves through this server are never recorded. The editor window can save only files the user chose in a system dialog.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -52,6 +52,18 @@
           "expectedHash": { "type": ["string", "null"] }
         },
         "required": ["path", "text", "expectedHash"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "document_save_target",
+      "status": "available",
+      "milestone": "M1",
+      "description": "Say what saving a document under a new name would meet, without writing anything. Returns the path to save to, with .qmd added if it was missing (renamed), the SHA-256 of the file already there or null, and whether that is the file at current, the document's present path. Then call document_save with that path and hash. In the editor window the path comes from the system's save dialog, which asks before an existing file is chosen, but can't know about a renamed one.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string" }, "current": { "type": ["string", "null"] } },
+        "required": ["path"],
         "additionalProperties": false
       }
     },
