@@ -3,7 +3,7 @@
 // the whole corpus, types into five documents, undoes and redoes the typing,
 // checks the direction of paragraphs and raw lines, creates documents and saves them under new names,
 // changes open files from outside, and opens and closes several windows.
-// Needs WebKitWebDriver, Python 3, and the programs in tools/toolchain.mjs.
+// Needs WebKitWebDriver, cargo, and the programs in tools/toolchain.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -14,6 +14,9 @@ import { env, programs } from '../../tools/toolchain.mjs';
 
 const found = programs('quarto', 'pandoc', 'typst', 'tauriDriver');
 const APP = resolve('target/debug/quarto-visual-editor');
+// Already built where `cargo test` has run.
+execFileSync('cargo', ['build', '--quiet', '--locked', '--package', 'qve-core', '--example', 'close-window']);
+const CLOSE = resolve('target/debug/examples/close-window');
 const PORT = 4444;
 const home = mkdtempSync(join(tmpdir(), 'qve-desktop-'));
 const tools = join(home, 'כלים أدوات');
@@ -111,8 +114,8 @@ try {
     await report('Quarto not found');
   });
   await session(async ({ js, ctrl, type, text }) => {
-    const save = (path) => js(`window.saved = undefined; window.__TAURI_INTERNALS__.invoke("document_save", { path: arguments[0], text: "x", expectedHash: "" })
-      .then(() => { window.saved = "saved" }, (e) => { window.saved = String(e) })`, path).then(() => until('an answer', () => js('return window.saved')));
+    const save = (path, hash = '') => js(`window.saved = undefined; window.__TAURI_INTERNALS__.invoke("document_save", { path: arguments[0], text: "x", expectedHash: arguments[1] })
+      .then(() => { window.saved = "saved" }, (e) => { window.saved = String(e) })`, path, hash).then(() => until('an answer', () => js('return window.saved')));
     await until('the window', () => js('return document.querySelector("#open") !== null'));
     for (const folder of ['מחקר א', 'بحث ١']) {
       const documents = join(home, folder);
@@ -296,6 +299,9 @@ try {
       await answer(0);
       assert.equal(readFileSync(path, 'utf8'), 'theirs');
       assert.equal(recorded(path), undefined, 'a file the app did not write was recorded');
+      // The window can't save what the user declined to replace, whatever hash it names.
+      assert.match(await save(path, sha(path)), /not opened here/);
+      assert.equal(readFileSync(path, 'utf8'), 'theirs');
       await answer(1);
       await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
       const header = '---\nformat:\n  typst:\n    citeproc: true\n';
@@ -335,7 +341,9 @@ try {
   const [hebrew, arabic] = cases;
   await session(async ({ js, ctrl, type, text, windows, end }) => {
     const pid = execFileSync('pgrep', ['-nf', APP], { encoding: 'utf8' }).trim();
-    const closeButton = (index) => execFileSync('python3', [resolve('tests/desktop/close-window.py'), pid, `${index}`]);
+    // The virtual display belongs to the driver, so ask the app which it is.
+    const display = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter((line) => /^(DISPLAY|XAUTHORITY)=/.test(line));
+    const closeButton = (index) => execFileSync(CLOSE, [`${index}`], { env: { ...process.env, ...Object.fromEntries(display.map((line) => line.split(/=(.*)/s))) } });
     const handles = () => windows('GET', '/handles');
     const go = (handle) => windows('POST', '', { handle });
     const shows = async ({ path }) => (await text('#document-name')) === basename(path) && (await text('#message')) === 'Opened';

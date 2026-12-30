@@ -8,7 +8,7 @@ A visual editor for Quarto documents targeting qualitative and mixed-methods sch
 ```sh
 sudo dnf install rust cargo clippy rustfmt webkit2gtk4.1-devel openssl-devel \
   libappindicator-gtk3-devel librsvg2-devel libxdo-devel gcc gcc-c++ make file \
-  xorg-x11-server-Xvfb python3 webkitgtk6.0 poppler-utils
+  xorg-x11-server-Xvfb webkitgtk6.0 poppler-utils
 cargo install tauri-driver --version '^2' --locked
 npm ci
 npx playwright install chromium
