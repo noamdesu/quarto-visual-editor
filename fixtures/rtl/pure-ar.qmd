@@ -1,0 +1,17 @@
+---
+title: "العربية والإنجليزية"
+lang: ar
+format:
+  typst:
+    citeproc: true
+    keep-typ: true
+bibliography: refs.json
+---
+
+كما أشار الباحث في دراسته التأسيسية [@said1978, p. 45]، فإن الخطاب مستمر.
+
+العَرَبِيَّة ولا بأس بكلمة Orientalism داخل الجملة.
+
+An English paragraph in an Arabic document.
+
+@said1978 يناقش هذا الموضوع [@muhammad2019].

@@ -1,2 +1,43 @@
 # quarto-visual-editor
 A visual editor for Quarto documents targeting qualitative and mixed-methods scholars. RTL-first, citation-centric, Typst-backed PDF output. MIT licensed.
+
+**Status:** M0, the skeleton and test harness. It checks your environment; it can't edit documents yet. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
+
+## Set up (Fedora container)
+
+```sh
+sudo dnf install rust cargo clippy rustfmt webkit2gtk4.1-devel openssl-devel \
+  libappindicator-gtk3-devel librsvg2-devel libxdo-devel gcc gcc-c++ make file \
+  xorg-x11-server-Xvfb webkitgtk6.0 poppler-utils
+cargo install tauri-driver --version '^2' --locked
+npm ci
+npx playwright install chromium
+```
+
+You also need Node 22 or later, R with knitr and rmarkdown, and on PATH:
+
+- [Quarto 2](https://github.com/quarto-dev/q2/releases) (`q2`), 2.0.56-nightly.20261229 or later
+- [Pandoc](https://pandoc.org/installing.html) 3.13 or later and [Typst](https://github.com/typst/typst/releases) 0.15.1 or later, which Quarto 2 doesn't include
+
+## Work on it
+
+- `npm run tauri dev` starts the app.
+- `npm run verify` runs every check: licenses, lint, unit, browser, Rust, render and real-desktop tests.
+
+| Variable | Meaning |
+|---|---|
+| `QVE_QUARTO` | Quarto 2 to test with. Default: `q2` on PATH |
+| `QVE_QUARTO_TOOLS` | Folders holding its Pandoc and Typst, if they aren't on PATH |
+| `QVE_QUARTO1` | Optional Quarto 1, for comparison. Reported, never blocking |
+| `TAURI_DRIVER` | `tauri-driver`, if it isn't on PATH |
+
+If the window is blank on NVIDIA, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+
+## Layout
+
+- `mcp/tools.json` defines the tool surface. `src-tauri/core` implements it once.
+- `src-tauri/src` exposes it to the window as Tauri commands; `qve-mcp` serves it over MCP:
+  `qve-mcp --settings <file> --fonts src-tauri/resources/fonts`
+- `src` is the TypeScript frontend.
+- `src-tauri/resources` holds the bundled fonts (SIL OFL 1.1) and the Typst direction filter.
+- `docs/verification` records what was checked by hand.

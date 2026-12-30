@@ -1,5 +1,7 @@
 Status: APPROVED by Noam Sellam, 2026-12-30. Coding agents may proceed, halting for review after M2b and at every milestone after that.
 
+Amended 2026-12-30, approved by Noam Sellam: Quarto 2 is the target runtime. See Amendment 1 in runtime-pin.md.
+
 Sibling files: milestones.md (all 13 milestones, their items, entry and exit criteria, tests and review stops); locked-decisions.md (locked decisions and hard constraints); backlog-summary.md (all 80 active backlog items, the CIT-04 merge, deferred items and retired criteria); bundle-format.md (.qmd output, round-trip rules, project layout and filters); ime-criteria.md (CORE-10 and IME composition); runtime-pin.md (runtime versions and environment); acceptance-criteria.md (complete text of every acceptance criterion).
 
 # Citation and library model
@@ -8,7 +10,7 @@ Repackaged from the Quarto Visual Editor executable specification, version 1.0, 
 
 ## Citation and library decisions
 
-> 1. Citations are formatted by Pandoc citeproc, and CSL-JSON is the canonical library format. Typst-native citations are deferred until upstream CSL-JSON support ships. BibLaTeX export is optional at P2 (LIB-06).
+> 1. Citations are formatted by Quarto 2's built-in citation processor, and CSL-JSON is the canonical library format. Typst-native citations are deferred until upstream CSL-JSON support ships. BibLaTeX export is optional at P2 (LIB-06).
 >
 >
 > 2. There is one global library store. Each project gets a CSL-JSON bibliography containing only the cited subset. It's written on save and refreshed at render, so the .qmd renders with plain `quarto render` outside the app.

@@ -1,0 +1,19 @@
+---
+title: "Landscape"
+lang: he
+format:
+  typst:
+    keep-typ: true
+filters:
+  - landscape.lua
+---
+
+עמוד לאורך.
+
+::: {.landscape}
+עמוד לרוחב.
+
+English inside the section.
+:::
+
+Portrait again.

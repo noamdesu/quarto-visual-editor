@@ -1,0 +1,17 @@
+[
+  { "name": "number then Hebrew", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "2024 — שלום" }], "expected": "rtl" },
+  { "name": "number then Arabic", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "2024 — مرحبا" }], "expected": "rtl" },
+  { "name": "Latin before Hebrew", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "2024 — Smith שלום" }], "expected": "ltr" },
+  { "name": "leading citation is skipped, Hebrew", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "citation" }, { "kind": "text", "text": " טוען כי" }], "expected": "rtl" },
+  { "name": "leading citation is skipped, Arabic", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "citation" }, { "kind": "text", "text": " يناقش" }], "expected": "rtl" },
+  { "name": "leading code and math are skipped", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "code" }, { "kind": "math" }, { "kind": "text", "text": " שלום" }], "expected": "rtl" },
+  { "name": "English in a Hebrew document", "own": "auto", "container": null, "document": "rtl", "runs": [{ "kind": "text", "text": "Edward Said discusses המזרח." }], "expected": "ltr" },
+  { "name": "no strong character uses the document", "own": "auto", "container": null, "document": "rtl", "runs": [{ "kind": "text", "text": "2024 — 45" }], "expected": "rtl" },
+  { "name": "nothing to go on", "own": "auto", "container": null, "document": null, "runs": [], "expected": "ltr" },
+  { "name": "Arabic-Indic digits are not strong", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "٢٠٢٤ Said" }], "expected": "ltr" },
+  { "name": "the Arabic comma is not strong", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "، Said" }], "expected": "ltr" },
+  { "name": "Cyrillic is strong", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "Саид שלום" }], "expected": "ltr" },
+  { "name": "Latin with a transliteration mark is strong", "own": "auto", "container": null, "document": null, "runs": [{ "kind": "text", "text": "Ḥasan حسن" }], "expected": "ltr" },
+  { "name": "container wins over text", "own": "auto", "container": "ltr", "document": "rtl", "runs": [{ "kind": "text", "text": "פסקה" }], "expected": "ltr" },
+  { "name": "own override wins over container", "own": "rtl", "container": "ltr", "document": null, "runs": [{ "kind": "text", "text": "English" }], "expected": "rtl" }
+]

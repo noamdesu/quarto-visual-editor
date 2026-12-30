@@ -1,0 +1,13 @@
+{
+  "$comment": "RStudio figures are reconstructed from its source and docs, not measured. Put a measured count in rstudio.measured to replace one. These comparisons never block.",
+  "tasks": [
+    {
+      "id": "cite-said-locator",
+      "criteria": ["CIT-01.AC8", "CIT-03.AC7"],
+      "task": "Insert (Said 1978, 45) in the current line",
+      "milestone": "M2b",
+      "target": { "keystrokes": 9, "modals": 0, "focusLeaves": 0 },
+      "rstudio": { "reconstructed": 15, "measured": null }
+    }
+  ]
+}

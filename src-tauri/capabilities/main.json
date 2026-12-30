@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The editor window may call only the editor's own commands.",
+  "windows": ["main"],
+  "permissions": ["allow-environment-check", "allow-settings-get", "allow-settings-set-quarto-path"]
+}

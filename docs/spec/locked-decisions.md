@@ -1,5 +1,7 @@
 Status: APPROVED by Noam Sellam, 2026-12-30. Coding agents may proceed, halting for review after M2b and at every milestone after that.
 
+Amended 2026-12-30, approved by Noam Sellam: Quarto 2 is the target runtime. See Amendment 1 in runtime-pin.md.
+
 Sibling files: milestones.md (all 13 milestones, their items, entry and exit criteria, tests and review stops); backlog-summary.md (all 80 active backlog items, the CIT-04 merge, deferred items and retired criteria); citation-model.md (citations, library, citeproc, hanging indents and direction); bundle-format.md (.qmd output, round-trip rules, project layout and filters); ime-criteria.md (CORE-10 and IME composition); runtime-pin.md (runtime versions and environment); acceptance-criteria.md (complete text of every acceptance criterion).
 
 # Locked decisions
@@ -10,7 +12,7 @@ Repackaged from the Quarto Visual Editor executable specification, version 1.0, 
 
 These decisions are non-negotiable. They are stated verbatim. They supersede any earlier backlog wording about citation processors, per-document bibliographies, or first-run execution prompts.
 
-> 1. Citations are formatted by Pandoc citeproc, and CSL-JSON is the canonical library format. Typst-native citations are deferred until upstream CSL-JSON support ships. BibLaTeX export is optional at P2 (LIB-06).
+> 1. Citations are formatted by Quarto 2's built-in citation processor, and CSL-JSON is the canonical library format. Typst-native citations are deferred until upstream CSL-JSON support ships. BibLaTeX export is optional at P2 (LIB-06).
 >
 > 2. There is one global library store. Each project gets a CSL-JSON bibliography containing only the cited subset. It's written on save and refreshed at render, so the .qmd renders with plain `quarto render` outside the app.
 >
@@ -34,13 +36,14 @@ These decisions are non-negotiable. They are stated verbatim. They supersede any
 
 The source specification dates section 3 as 2026-12-30, but it does not give a separate reason statement for each locked decision. Where the bundle records supporting context, that context is given below and identified as such. No other reason has been inferred.
 
-### 1. Pandoc citeproc and CSL-JSON
+### 1. Quarto 2's citation processor and CSL-JSON
 
 - **Date:** 2026-12-30.
-- **Decision:** Pandoc citeproc formats all v1 Typst citations. CSL-JSON is the canonical library format. Typst-native citations are deferred until upstream Typst support for CSL-JSON ships. BibLaTeX export is optional at P2 (LIB-06, deferred).
-- **Reason:** a separate reason for choosing Pandoc citeproc is not specified in the spec. Recorded context: the plan says Typst output uses Pandoc citeproc (`citeproc: true`), allowing standalone rendering with plain `quarto render`. Inline previews and PDFs use the same CSL rules. The deferral of Typst-native citations is explicitly tied to upstream CSL-JSON support.
+- **Decision:** Quarto 2's built-in citation processor formats all v1 Typst citations (amended 2026-12-30; originally Pandoc citeproc). CSL-JSON is the canonical library format. Typst-native citations are deferred until upstream Typst support for CSL-JSON ships. BibLaTeX export is optional at P2 (LIB-06, deferred).
+- **Reason for the amendment:** Quarto 2, the target runtime, formats citations itself and never runs Pandoc citeproc.
+- **Original reason:** a separate reason for choosing Pandoc citeproc is not specified in the spec. Recorded context: the plan says Typst output uses Pandoc citeproc (`citeproc: true`), allowing standalone rendering with plain `quarto render`. Inline previews and PDFs use the same CSL rules. The deferral of Typst-native citations is explicitly tied to upstream CSL-JSON support.
 
-- All v1 Typst citations use **Pandoc citeproc** (citeproc: true), with **CSL-JSON** as the canonical bibliography. Inline previews and PDFs use the same CSL rules. Typst-native citation processing is deferred until upstream Typst support for CSL-JSON ships.
+- All v1 Typst citations use **Quarto 2's built-in citation processor** (citeproc: true), with **CSL-JSON** as the canonical bibliography. Inline previews and PDFs use the same CSL rules. Typst-native citation processing is deferred until upstream Typst support for CSL-JSON ships.
 - In M1, M2a, M2b, and M3, new documents use format: typst and citeproc: true. On the first citation, attach the CSL-JSON bibliography and make sure citeproc: true is in effect, with a minimal metadata patch. If an existing document explicitly selects another processor, show an inline warning and an undoable action to switch.
 - In M4, M6, and M7, generate and refresh the cited-subset CSL-JSON, keep live previews matching citeproc, and check citeproc: true for default and custom Typst templates.
 - In M8, M9, and the deferred exports, merges, adoption, reference lists, style switching, and later exports use citeproc.
@@ -84,11 +87,11 @@ The source specification dates section 3 as 2026-12-30, but it does not give a s
 ### 4. System Quarto in Distrobox
 
 - **Date:** 2026-12-30.
-- **Decision:** v1 uses the system Quarto inside Distrobox, with no bundling. The executable path is configurable. Use the Typst and Pandoc that Quarto supplies.
+- **Decision:** v1 uses the system Quarto inside Distrobox, with no bundling. The executable path is configurable. Use the Typst and Pandoc installed beside Quarto 2, which supplies neither.
 - **Reason:** not specified in the spec.
 
-- **Quarto:** the system Quarto inside Distrobox, with a configurable executable path. Do not bundle Quarto. Use the Typst and Pandoc that Quarto supplies. The supported minimum is Quarto 1.11.10 (PDF-01.AC11).
-- **Tested toolchain:** Quarto 1.11.10 (bundled Pandoc 3.10) and Typst 0.15.1. Record the tested versions in M0 and use the same baseline in CI.
+- **Quarto:** the system Quarto inside Distrobox, with a configurable executable path. Do not bundle Quarto. Pandoc and Typst are separate installs beside it (PDF-01.AC6). The supported minimum is Quarto 2.0.56-nightly.20261229 (PDF-01.AC11).
+- **Tested toolchain:** Quarto 2.0.56-nightly.20261229, Pandoc 3.15 and Typst 0.15.1. Record the tested versions in M0 and use the same baseline in CI.
 - **R:** R and Rscript, knitr, and rmarkdown must be available inside the same Distrobox to execute R chunks.
 
 ### 5. RTL from day one

@@ -1,0 +1,107 @@
+{
+  "$comment": "Single definition of the editor's tool surface. The Tauri commands and the qve-mcp stdio server both dispatch into src-tauri/core. status 'planned' tools are not listed by the server until their milestone ships them.",
+  "tools": [
+    {
+      "name": "environment_check",
+      "status": "available",
+      "milestone": "M0",
+      "description": "Check the selected Quarto 2, the Pandoc and Typst it will use, R with knitr and rmarkdown, and the bundled fonts. Runs only version commands; never renders.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "settings_get",
+      "status": "available",
+      "milestone": "M0",
+      "description": "Read the app-side settings.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "settings_set_quarto_path",
+      "status": "available",
+      "milestone": "M0",
+      "description": "Store an absolute path to a Quarto 2 executable (q2), or null to return to PATH detection.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": ["string", "null"] } },
+        "required": ["path"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "document_open",
+      "status": "planned",
+      "milestone": "M1",
+      "description": "Read a .qmd as exact bytes plus a content hash.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string" } },
+        "required": ["path"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "document_save",
+      "status": "planned",
+      "milestone": "M1",
+      "description": "Save atomically. Refuses if the file no longer matches expectedHash.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "text": { "type": "string" },
+          "expectedHash": { "type": ["string", "null"] }
+        },
+        "required": ["path", "text", "expectedHash"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "library_search",
+      "status": "planned",
+      "milestone": "M2a",
+      "description": "Search references by author, year or title.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "query": { "type": "string" }, "limit": { "type": "integer", "minimum": 1 } },
+        "required": ["query"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "bibliography_write",
+      "status": "planned",
+      "milestone": "M2a",
+      "description": "Write the project's cited-subset CSL-JSON. Refuses to overwrite a bibliography the editor did not generate.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "documentPath": { "type": "string" } },
+        "required": ["documentPath"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "document_render",
+      "status": "planned",
+      "milestone": "M2b",
+      "description": "Render a saved .qmd to Typst PDF with the selected Quarto. Code runs only if the document is trusted and execution is on.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string" } },
+        "required": ["path"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "render_cancel",
+      "status": "planned",
+      "milestone": "M2b",
+      "description": "Cancel a running render and its child processes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "renderId": { "type": "string" } },
+        "required": ["renderId"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

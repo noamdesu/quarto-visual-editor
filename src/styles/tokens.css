@@ -1,0 +1,243 @@
+/* Quarto Visual Editor — Design Tokens (Light & Dark)
+ * Import once at app root.
+ * All layout rules must use CSS logical properties (inline-start/end, block-start/end).
+ */
+
+:root {
+  /* Spacing */
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Radii */
+  --radius-none: 0px;
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-pill: 9999px;
+
+  /* Z-index layers */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-sidebar: 20;
+  --z-toolbar: 30;
+  --z-banner: 35;
+  --z-popover: 50;
+  --z-picker: 60;
+  --z-command-palette: 70;
+  --z-toast: 80;
+
+  /* Motion */
+  --duration-instant: 80ms;
+  --duration-fast: 140ms;
+  --duration-normal: 200ms;
+  --duration-slow: 280ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-decelerate: cubic-bezier(0, 0, 0.2, 1);
+  --ease-accelerate: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Typography */
+  --font-prose: 'Noto Serif Hebrew', 'Noto Naskh Arabic', 'Noto Serif', Georgia, serif;
+  --font-prose-latin: 'Noto Serif', Georgia, serif;
+  --font-prose-hebrew: 'Noto Serif Hebrew', 'Noto Serif', serif;
+  --font-prose-arabic: 'Noto Naskh Arabic', 'Noto Serif', serif;
+  --font-ui: 'IBM Plex Sans Hebrew', 'IBM Plex Sans Arabic', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-ui: 14px;
+  --text-prose: 17px;
+  --text-h4: 18px;
+  --text-h3: 20px;
+  --text-h2: 24px;
+  --text-h1: 30px;
+  --text-doc-title: 34px;
+  --leading-tight: 1.25;
+  --leading-ui: 1.45;
+  --leading-prose-latin: 1.65;
+  --leading-prose-hebrew: 1.72;
+  --leading-prose-arabic: 1.85;
+  --leading-code: 1.55;
+  --measure-prose-min: 58ch;
+  --measure-prose-ideal: 66ch;
+  --measure-prose-max: 720px;
+
+  /* Layout dimensions */
+  --layout-titlebar-height: 44px;
+  --layout-status-bar-height: 26px;
+  --layout-file-sidebar-width: 240px;
+  --layout-inspector-width: 280px;
+  --layout-picker-width: 360px;
+  --layout-picker-max-height: 320px;
+  --layout-locator-popover-width: 320px;
+  --layout-prose-padding-inline: 48px;
+  --layout-prose-padding-block: 40px;
+
+  /* Light theme colors & shadows (default) */
+  --color-bg-canvas: #FAF9F6;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-sidebar: #F3F2EE;
+  --color-bg-elevated: #FFFFFF;
+  --color-bg-hover: #ECEAE3;
+  --color-bg-active: #E4E1D8;
+  --color-bg-code: #F4F3EE;
+  --color-border-subtle: #E7E5DE;
+  --color-border-default: #D8D5CC;
+  --color-border-strong: #BCB8AC;
+  --color-text-primary: #1E1D1A;
+  --color-text-secondary: #57554E;
+  --color-text-muted: #7E7B72;
+  --color-text-disabled: #A6A39A;
+  --color-accent: #3B5B8A;
+  --color-accent-hover: #2F4A73;
+  --color-accent-subtle: #EDF2F8;
+  --color-accent-border: #C5D4E8;
+  --color-chip-bg: #EEF2F7;
+  --color-chip-bg-hover: #E2EAF4;
+  --color-chip-bg-selected: #D6E3F3;
+  --color-chip-border: #CBD8E8;
+  --color-chip-border-selected: #3B5B8A;
+  --color-chip-text: #233B5E;
+  --color-chip-invalid-bg: #FDF2F2;
+  --color-chip-invalid-border: #E5B4B4;
+  --color-chip-invalid-text: #9B2C2C;
+  --color-trust-untrusted-bg: #FDF7EC;
+  --color-trust-untrusted-border: #E8CFA0;
+  --color-trust-untrusted-text: #6B4710;
+  --color-trust-trusted-bg: #EFF7F1;
+  --color-trust-trusted-border: #B9DFC3;
+  --color-trust-trusted-text: #1E5631;
+  --color-trust-running-bg: #EEF3FA;
+  --color-trust-running-border: #C2D4EC;
+  --color-trust-running-text: #254570;
+  --color-trust-error-bg: #FDF2F2;
+  --color-trust-error-border: #E8B8B8;
+  --color-trust-error-text: #8C2626;
+  --color-semantic-success: #256D3B;
+  --color-semantic-warning: #945E0B;
+  --color-semantic-danger: #A82828;
+  --color-semantic-info: #2F5B8E;
+  --shadow-sm: 0 1px 2px rgba(30, 29, 26, 0.06);
+  --shadow-md: 0 4px 14px rgba(30, 29, 26, 0.09), 0 1px 3px rgba(30, 29, 26, 0.05);
+  --shadow-lg: 0 12px 32px rgba(30, 29, 26, 0.12), 0 2px 6px rgba(30, 29, 26, 0.06);
+}
+
+[data-theme="dark"] {
+  --color-bg-canvas: #1B1B19;
+  --color-bg-surface: #22221F;
+  --color-bg-sidebar: #171715;
+  --color-bg-elevated: #282825;
+  --color-bg-hover: #2F2F2B;
+  --color-bg-active: #383732;
+  --color-bg-code: #242420;
+  --color-border-subtle: #2C2C28;
+  --color-border-default: #3A3934;
+  --color-border-strong: #525049;
+  --color-text-primary: #EDEBE6;
+  --color-text-secondary: #B4B1A8;
+  --color-text-muted: #86837A;
+  --color-text-disabled: #5C5A54;
+  --color-accent: #7EA6DE;
+  --color-accent-hover: #95B8E8;
+  --color-accent-subtle: #222D3D;
+  --color-accent-border: #344966;
+  --color-chip-bg: #242E3D;
+  --color-chip-bg-hover: #2C394C;
+  --color-chip-bg-selected: #34465E;
+  --color-chip-border: #3B4E6B;
+  --color-chip-border-selected: #7EA6DE;
+  --color-chip-text: #D5E4FA;
+  --color-chip-invalid-bg: #3A2222;
+  --color-chip-invalid-border: #783B3B;
+  --color-chip-invalid-text: #F5B8B8;
+  --color-trust-untrusted-bg: #332A1A;
+  --color-trust-untrusted-border: #6B5228;
+  --color-trust-untrusted-text: #F3D397;
+  --color-trust-trusted-bg: #1D2F23;
+  --color-trust-trusted-border: #335E42;
+  --color-trust-trusted-text: #A9DFB8;
+  --color-trust-running-bg: #1E2A3B;
+  --color-trust-running-border: #354F73;
+  --color-trust-running-text: #B7D2F5;
+  --color-trust-error-bg: #382121;
+  --color-trust-error-border: #753A3A;
+  --color-trust-error-text: #F5B8B8;
+  --color-semantic-success: #68C483;
+  --color-semantic-warning: #E8B356;
+  --color-semantic-danger: #E87A7A;
+  --color-semantic-info: #7EA6DE;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.24);
+  --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.30);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg-canvas: #1B1B19;
+    --color-bg-surface: #22221F;
+    --color-bg-sidebar: #171715;
+    --color-bg-elevated: #282825;
+    --color-bg-hover: #2F2F2B;
+    --color-bg-active: #383732;
+    --color-bg-code: #242420;
+    --color-border-subtle: #2C2C28;
+    --color-border-default: #3A3934;
+    --color-border-strong: #525049;
+    --color-text-primary: #EDEBE6;
+    --color-text-secondary: #B4B1A8;
+    --color-text-muted: #86837A;
+    --color-text-disabled: #5C5A54;
+    --color-accent: #7EA6DE;
+    --color-accent-hover: #95B8E8;
+    --color-accent-subtle: #222D3D;
+    --color-accent-border: #344966;
+    --color-chip-bg: #242E3D;
+    --color-chip-bg-hover: #2C394C;
+    --color-chip-bg-selected: #34465E;
+    --color-chip-border: #3B4E6B;
+    --color-chip-border-selected: #7EA6DE;
+    --color-chip-text: #D5E4FA;
+    --color-chip-invalid-bg: #3A2222;
+    --color-chip-invalid-border: #783B3B;
+    --color-chip-invalid-text: #F5B8B8;
+    --color-trust-untrusted-bg: #332A1A;
+    --color-trust-untrusted-border: #6B5228;
+    --color-trust-untrusted-text: #F3D397;
+    --color-trust-trusted-bg: #1D2F23;
+    --color-trust-trusted-border: #335E42;
+    --color-trust-trusted-text: #A9DFB8;
+    --color-trust-running-bg: #1E2A3B;
+    --color-trust-running-border: #354F73;
+    --color-trust-running-text: #B7D2F5;
+    --color-trust-error-bg: #382121;
+    --color-trust-error-border: #753A3A;
+    --color-trust-error-text: #F5B8B8;
+    --color-semantic-success: #68C483;
+    --color-semantic-warning: #E8B356;
+    --color-semantic-danger: #E87A7A;
+    --color-semantic-info: #7EA6DE;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.24);
+    --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.30);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-instant: 0ms;
+    --duration-fast: 0ms;
+    --duration-normal: 0ms;
+    --duration-slow: 0ms;
+  }
+}

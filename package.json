@@ -1,0 +1,31 @@
+{
+  "name": "quarto-visual-editor",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "test:desktop": "node tests/desktop/smoke.mjs",
+    "test:render": "node tools/render-fixtures.mjs",
+    "licenses": "node tools/license-scan.mjs",
+    "lint:css": "stylelint 'src/**/*.css'",
+    "verify": "node tools/verify.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "stylelint": "^18.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0"
+  }
+}
