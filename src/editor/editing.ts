@@ -1,5 +1,6 @@
 /** What the keyboard and the clipboard may do to a document. */
 import { Extension, type Editor } from '@tiptap/core';
+import { history } from '@tiptap/pm/history';
 import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
 import { isRaw } from './document';
@@ -48,7 +49,7 @@ export const editing = Extension.create({
     };
   },
 
-  addProseMirrorPlugins: () => [new Plugin({
+  addProseMirrorPlugins: () => [history({ depth: Infinity }), new Plugin({
     // Raw blocks are edited one at a time, and stay in place whatever the selection covered.
     filterTransaction(transaction, state) {
       if (!transaction.docChanged) return true;
@@ -72,14 +73,6 @@ export const editing = Extension.create({
         const text = slice.content.textBetween(0, slice.content.size, '\n\n', (node) => node.attrs.source as string);
         view.dispatch(tr.insertText(text, tr.mapping.map(at)));
         return true;
-      },
-      handleDOMEvents: {
-        // The webview's own undo doesn't know the document. Real undo is #4.
-        beforeinput(_view, event) {
-          if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return false;
-          event.preventDefault();
-          return true;
-        },
       },
     },
   })],

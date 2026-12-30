@@ -1,4 +1,5 @@
 import { Editor } from '@tiptap/core';
+import { closeHistory, redo, undo } from '@tiptap/pm/history';
 import { extensions, parse, serialize, type QmdDocument } from './editor/document';
 import { editing } from './editor/editing';
 import { rawBlocks } from './editor/raw';
@@ -37,7 +38,7 @@ function explain(message: string): (string | HTMLElement)[] {
 }
 
 /** The one open document, and opening and saving it. */
-export function mountWorkspace(ui: Surfaces): { open: () => void; save: () => void } {
+export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 'redo', () => void> {
   let file: OpenFile | undefined;
   let busy = false;
 
@@ -123,6 +124,9 @@ export function mountWorkspace(ui: Surfaces): { open: () => void; save: () => vo
   const save = () => run(async () => {
     if (!file) return '';
     const saved = text(file);
+    // Undo stops here, even when the typing goes straight on. A composition must not be disturbed.
+    const { view } = file.editor;
+    if (!view.composing) view.dispatch(closeHistory(view.state.tr));
     file.hash = (await saveDocument(file.path, saved, file.hash)).hash;
     file.saved = saved;
     // Typing may have gone on while the file was written.
@@ -130,5 +134,10 @@ export function mountWorkspace(ui: Surfaces): { open: () => void; save: () => vo
     return 'Saved';
   });
 
-  return { open: () => void open(), save: () => void save() };
+  const step = (command: typeof undo) => {
+    // Back to the text, where the caret now is.
+    if (file && command(file.editor.state, file.editor.view.dispatch)) file.editor.view.focus();
+  };
+
+  return { open: () => void open(), save: () => void save(), undo: () => step(undo), redo: () => step(redo) };
 }

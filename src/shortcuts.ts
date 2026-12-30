@@ -1,13 +1,15 @@
 /**
  * Runs an action on Ctrl (or Cmd) plus a key. Keys are named by position
- * (`KeyboardEvent.code`), so they work under Hebrew and Arabic layouts too.
+ * (`KeyboardEvent.code`), so they work under Hebrew and Arabic layouts too. `Shift+` before one asks for Shift.
+ * Keys that edit repeat while held, leave text fields to their own editing, and wait for a composition to end.
  */
-export function onShortcut(actions: Record<string, () => void>): void {
+export function onShortcut(actions: Record<string, () => void>, { edits = false } = {}): void {
   window.addEventListener('keydown', (event) => {
-    const action = actions[event.code];
+    const action = actions[(event.shiftKey ? 'Shift+' : '') + event.code];
     // Ctrl+Alt is AltGr on many layouts, which types characters.
-    if (!action || event.ctrlKey === event.metaKey || event.altKey || event.shiftKey) return;
+    if (!action || event.ctrlKey === event.metaKey || event.altKey) return;
+    if (edits && (event.isComposing || event.target instanceof HTMLInputElement)) return;
     event.preventDefault();
-    if (!event.repeat) action();
+    if (edits || !event.repeat) action();
   });
 }
