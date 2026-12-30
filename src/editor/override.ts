@@ -5,7 +5,7 @@ import { NodeSelection, TextSelection, type EditorState, type Selection, type Tr
 import { align } from './align';
 import { splitCode } from './blocks';
 import type { BlockDirection, Direction } from './direction';
-import { directRaw, NOT_PARAGRAPHS } from './divs';
+import { covers, directRaw, NOT_PARAGRAPHS } from './divs';
 import { inlineNodes, isRaw, type QmdDocument } from './document';
 import { constructDirection, redirected } from './inline';
 import { phraseSource, trimmed, type Range } from './save';
@@ -13,14 +13,13 @@ import { phraseSource, trimmed, type Range } from './save';
 interface Selected { node: ProseMirrorNode; at: number; from: number; to: number }
 
 /** The blocks a selection covers, and which part of each. One it only touches the edge of isn't covered. */
-function blocksIn({ from, to, empty }: Selection, doc: ProseMirrorNode): Selected[] {
+function blocksIn(selection: Selection, doc: ProseMirrorNode): Selected[] {
   const list: Selected[] = [];
   doc.forEach((node, at) => {
     const start = at + 1;
     const end = start + node.content.size;
-    if (from > end || to < start) return;
-    if (!empty && start !== end && (to === start || from === end)) return;
-    list.push({ node, at, from: Math.max(from, start) - start, to: Math.min(to, end) - start });
+    if (!covers(selection, { from: start, to: end })) return;
+    list.push({ node, at, from: Math.max(selection.from, start) - start, to: Math.min(selection.to, end) - start });
   });
   return list;
 }
@@ -74,7 +73,7 @@ function setPhrase(tr: Transaction, state: EditorState, opened: QmdDocument, phr
   tr.setSelection(only ? NodeSelection.create(tr.doc, start + from) : TextSelection.create(tr.doc, start + from, start + from + size));
 }
 
-/** Changes only the lines of a raw block that differ, so that the selection stays with its text. */
+/** Changes only what differs in the lines of a raw block, so that the selection stays with its text. */
 function replaceLines(tr: Transaction, { node, at }: Selected, text: string): void {
   const lines = (whole: string) => whole.split(/(?<=\n)/);
   const before = lines(node.textContent);
@@ -92,7 +91,11 @@ function replaceLines(tr: Transaction, { node, at }: Selected, text: string): vo
       const old = before.slice(from, end).join('');
       let same = 0;
       while (same < put.length && put[same] === old[same]) same += 1;
-      tr.insertText(put.slice(same), start + starts[from]! + same, start + starts[end]!);
+      let tail = 0;
+      while (tail < Math.min(put.length, old.length) - same && put.at(-1 - tail) === old.at(-1 - tail)) tail += 1;
+      const text = put.slice(same, put.length - tail);
+      // Not `insertText`, which gives up a selection that ends where the text does.
+      tr.replaceWith(start + starts[from]! + same, start + starts[end]! - tail, text ? tr.doc.type.schema.text(text) : []);
     }
     end = from - 1;
     i = first - 1;
@@ -136,7 +139,7 @@ export function directionSet(state: EditorState): BlockDirection | undefined {
   }
   const found = new Set(blocksIn(state.selection, state.doc).flatMap(({ node, from, to }): (Direction | null)[] => {
     if (!isRaw(node)) return [node.attrs.direction as Direction | null];
-    const lines = splitCode(node.textContent).prose.filter((line) => line.from <= to && line.to >= from);
+    const lines = splitCode(node.textContent).prose.filter((line) => covers({ from, to }, line));
     const text = lines.filter((line) => !line.fence && line.text.trim());
     return text.length ? text.map(({ container }) => container) : [null];
   }));

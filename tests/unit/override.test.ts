@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { withDirection } from '../../src/editor/direction';
 import { parse } from '../../src/editor/document';
 import { addLanguage } from '../../src/editor/language';
+import { directionSet } from '../../src/editor/override';
 import { opened } from '../harness/direct';
 
 const fixture = readFileSync('fixtures/rtl/by-hand.qmd', 'utf8');
@@ -170,6 +171,59 @@ describe.each(WORDS)('a direction set inside a raw block: %s', (_, one, two) => 
     expect(opened(source).select(one, 'b').set('auto').saved()).toBe(`${one}\n\nb\n\n::: {dir='rtl'}\n${two}\n:::\n`);
     expect(opened(source).select(one, two).set('auto').saved()).toBe(`${one}\n\nb\n\n${two}\n`);
     expect(opened(source).caret('b').set('rtl').saved()).toBe(source);
+  });
+
+  /** A selection from the start of the first word to the start of the second, and one from the end of the first to the end of the second. */
+  const edges = (source: string) => {
+    const place = (word: string) => opened(source).caret(word).state.selection.from;
+    return [opened(source).at(place(one), place(two)), opened(source).at(place(one) + one.length, place(two) + two.length)] as const;
+  };
+
+  test('leaves alone a paragraph the selection only reaches the edge of, and Auto gives the original back', () => {
+    const source = `::: {.callout-note}\n${one}\n\n${two}\n:::\n`;
+    const [down, up] = edges(source);
+    expect(down.set('ltr').saved()).toBe(`::: {.callout-note}\n::: {dir="ltr"}\n${one}\n:::\n\n${two}\n:::\n`);
+    expect(up.set('ltr').saved()).toBe(`::: {.callout-note}\n${one}\n\n::: {dir="ltr"}\n${two}\n:::\n:::\n`);
+    for (const file of [down, up]) {
+      expect(directionSet(file.state)).toBe('ltr');
+      expect(file.set('auto').saved()).toBe(source);
+    }
+  });
+
+  test('divides a shared div where the selection only reaches the edge of the rest', () => {
+    const [down, up] = edges(`::: {dir='rtl'}\n${one}\n\n${two}\n:::\n`);
+    expect(down.set('ltr').saved()).toBe(`::: {dir='ltr'}\n${one}\n:::\n\n::: {dir='rtl'}\n${two}\n:::\n`);
+    expect(up.set('ltr').saved()).toBe(`::: {dir='rtl'}\n${one}\n:::\n\n::: {dir='ltr'}\n${two}\n:::\n`);
+  });
+
+  test('leaves alone a div or a block the selection only reaches the edge of', () => {
+    const [down] = edges(`::: {.a}\n${one}\n::: {.b}\n${two}\n:::\n:::\n`);
+    const start = down.caret('::: {.b}').state.selection.from;
+    const nested = `::: {.a}\n::: {dir="rtl"}\n${one}\n:::\n::: {.b}\n${two}\n:::\n:::\n`;
+    expect(down.at(start - one.length - 1, start).set('rtl').saved()).toBe(nested);
+    // The selection is still the same one.
+    expect(down.set('rtl').saved()).toBe(nested);
+    // A raw block that was edited may hold several.
+    const file = opened('- x\n').select('- x').type(`${one}\n\n${two}`);
+    const at = file.caret(two).state.selection.from;
+    expect(file.at(at - one.length - 2, at).set('ltr').saved()).toBe(`::: {dir="ltr"}\n${one}\n:::\n\n${two}\n`);
+  });
+
+  test('changes nothing when only the space between two paragraphs is selected', () => {
+    const file = opened(`::: {.a dir='rtl'}\n${one}\n\n${two}\n:::\n`);
+    const at = file.caret(two).state.selection.from;
+    expect(file.at(at - 2, at).refusal('ltr')).toContain('on paragraphs');
+  });
+
+  test('changes the whole div from anywhere on its first line, however often', () => {
+    const open = '::: {lang=he dir=rtl}';
+    const source = (line: string) => `${line}\n${one}\n\n${two}\n:::\n`;
+    for (let at = 0; at <= open.length; at += 1) {
+      const file = opened(source(open)).at(1 + at, 1 + at);
+      expect(file.set('ltr').saved()).toBe(source('::: {lang=he dir=ltr}'));
+      expect(file.set('rtl').saved()).toBe(source(open));
+      expect(file.set('auto').saved()).toBe(source('::: {lang=he}'));
+    }
   });
 
   test('says why when it cannot be done', () => {

@@ -17,6 +17,11 @@ interface Div {
 interface Edit { from: number; to: number; text: string }
 interface Selected { from: number; to: number }
 
+/** Whether a selection covers any of a place. One that only reaches the edge of it doesn't, but a caret there is in it. */
+export const covers = (selected: Selected, { from, to }: Selected): boolean =>
+  selected.from <= to && selected.to >= from
+  && (selected.from === selected.to || from === to || (selected.from !== to && selected.to !== from));
+
 const isBare = (attributes: string) => /\{[ \t]*\}/.test(attributes);
 
 function divOf(text: string, { from, to, unclosed }: Block): Div | undefined {
@@ -68,7 +73,7 @@ function editsFor(text: string, block: Block, selected: Selected, direction: Blo
   const div = divOf(text, block);
   if (!div?.children.length) return NOT_PARAGRAPHS;
   const { children } = div;
-  const inside = children.filter(({ from, to }) => selected.from <= to && selected.to >= from);
+  const inside = children.filter((child) => covers(selected, child));
   // On one of its own lines, the div as a whole is meant.
   const touched = inside.length ? inside : children;
   const [only] = touched;
@@ -106,9 +111,9 @@ function editsFor(text: string, block: Block, selected: Selected, direction: Blo
 /** The text of a raw block once what is selected in it has this direction. */
 export function directRaw(text: string, selected: Selected, direction: BlockDirection): { text: string } | string {
   const [block, ...rest] = scan(text);
-  if (!block) return NOT_PARAGRAPHS;
+  if (!block || (selected.from < selected.to && !text.slice(selected.from, selected.to).trim())) return NOT_PARAGRAPHS;
   // An edited raw block may hold several blocks by now.
-  const touched = [block, ...rest].filter(({ from, to }) => selected.from <= to && selected.to >= from);
+  const touched = [block, ...rest].filter((one) => covers(selected, one));
   const results = touched.map((one) => (one.kind === 'paragraph' && !one.wrapped
     ? wrapAlone(one, selected, direction) : editsFor(text, one, selected, direction, null)));
   const refusals = results.filter((result) => typeof result === 'string');
