@@ -1,5 +1,5 @@
 {
-  "$comment": "Single definition of the editor's tool surface. The Tauri commands and the qve-mcp stdio server both dispatch into src-tauri/core. status 'planned' tools are not listed by the server until their milestone ships them.",
+  "$comment": "Single definition of the editor's tool surface. The Tauri commands and the qve-mcp stdio server both dispatch into src-tauri/core. status 'planned' tools are not listed by the server until their milestone ships them. status 'window' tools act on the editor's own windows, so the server never lists them.",
   "tools": [
     {
       "name": "environment_check",
@@ -31,7 +31,7 @@
       "name": "document_open",
       "status": "available",
       "milestone": "M1",
-      "description": "Read a .qmd file: its exact text, including any byte order mark and line endings, plus the SHA-256 of its bytes and the texts of the _quarto.yml and _metadata.yml files it inherits settings from, outermost first (projectMetadata). In the editor window the path comes from the system's open dialog, or names a file already opened there, to read it again.",
+      "description": "Read a .qmd file: its exact text, including any byte order mark and line endings, plus the SHA-256 of its bytes and the texts of the _quarto.yml and _metadata.yml files it inherits settings from, outermost first (projectMetadata). In an editor window the path comes from the system's open dialog or, through window_ready, from the command line, or it names a file already opened in that window, to read it again.",
       "inputSchema": {
         "type": "object",
         "properties": { "path": { "type": "string" } },
@@ -43,7 +43,7 @@
       "name": "document_save",
       "status": "available",
       "milestone": "M1",
-      "description": "Save a .qmd file atomically and return its new hash. Refuses if the file no longer matches expectedHash, also when it changes during the save; null means the file must not exist yet. After a refusal, open the file again to see what changed. Its new hash then allows replacing exactly that version. A save made in the editor window is recorded in app data, by canonical path and hash; notRecorded says why if that failed. Saves through this server are never recorded. The editor window can save only files the user chose in a system dialog.",
+      "description": "Save a .qmd file atomically and return its new hash. Refuses if the file no longer matches expectedHash, also when it changes during the save; null means the file must not exist yet. After a refusal, open the file again to see what changed. Its new hash then allows replacing exactly that version. A save made in the editor window is recorded in app data, by canonical path and hash; notRecorded says why if that failed. Saves through this server are never recorded. An editor window can save only files the user chose for that window, in a system dialog or on the command line.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -66,6 +66,27 @@
         "required": ["path"],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "window_ready",
+      "status": "window",
+      "milestone": "M1",
+      "description": "Called by an editor window once it can ask about unsaved changes. Until then, closing it asks nothing. Returns, once, the document the window was opened for, as document_open does, or null.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "window_open",
+      "status": "window",
+      "milestone": "M1",
+      "description": "Open another, empty editor window, with the same permissions as the first.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "window_close",
+      "status": "window",
+      "milestone": "M1",
+      "description": "Close the calling editor window without asking. When the user closes a window, it is sent a close-requested event instead, and calls this once unsaved changes are saved or discarded.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     },
     {
       "name": "library_search",

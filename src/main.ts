@@ -2,6 +2,7 @@ import './styles/tokens.css';
 import './styles/fonts.css';
 import './styles/app.css';
 import { mountEnvironment } from './environment-panel';
+import { openWindow } from './ipc';
 import { onShortcut } from './shortcuts';
 import { mountWorkspace } from './workspace';
 
@@ -13,6 +14,7 @@ app.innerHTML = `
     <button type="button" id="save" aria-keyshortcuts="Control+S" title="Ctrl+S" disabled>Save</button>
     <button type="button" id="save-as" aria-keyshortcuts="Control+Shift+S" title="Ctrl+Shift+S" disabled>Save As…</button>
     <button type="button" id="language" disabled>Language</button>
+    <button type="button" id="new-window" aria-keyshortcuts="Control+Shift+N" title="Ctrl+Shift+N">New window</button>
     <span id="document-name"></span>
     <span id="unsaved" role="img" aria-label="Unsaved changes" title="Unsaved changes" hidden>●</span>
   </header>
@@ -43,7 +45,12 @@ const workspace = mountWorkspace({
 find('new').addEventListener('click', workspace.create);
 find('open').addEventListener('click', workspace.open);
 find('save').addEventListener('click', workspace.save);
+const newWindow = () => void openWindow().catch((error) => { find('error').textContent = String(error); });
+find('new-window').addEventListener('click', newWindow);
 find('save-as').addEventListener('click', workspace.saveAs);
 find('language').addEventListener('click', workspace.setLanguage);
-onShortcut({ KeyN: workspace.create, KeyO: workspace.open, KeyS: workspace.save, 'Shift+KeyS': workspace.saveAs });
+onShortcut({ KeyN: workspace.create, KeyO: workspace.open, KeyS: workspace.save, 'Shift+KeyN': newWindow, 'Shift+KeyS': workspace.saveAs });
 onShortcut({ KeyZ: workspace.undo, 'Shift+KeyZ': workspace.redo, KeyY: workspace.redo }, { edits: true });
+// The desktop side sends this when the user closes the window, and leaves the closing to it.
+window.addEventListener('close-requested', workspace.close);
+workspace.start();

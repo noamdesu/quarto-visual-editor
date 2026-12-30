@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use qve_core::document::from_command_line;
 use qve_core::tools::{self, Context};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -241,6 +242,77 @@ fn a_write_that_fails_part_way_leaves_the_previous_file() {
         assert!(reply.to_string().contains("too large"), "{reply}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "המקור الأصل");
         assert_eq!(names(dir.path()), [name], "no temporary file is left");
+    }
+}
+
+#[test]
+fn a_command_line_path_starts_from_the_folder_the_app_was_started_in() {
+    let dir = TempDir::new().unwrap();
+    for (folder, name) in [("מחקר א", "פרק א.qmd"), ("بحث", "فصل١.qmd")] {
+        let path = file(&dir, &format!("{folder}/{name}"), b"x");
+        let inner = dir.path().join(folder).join("b");
+        std::fs::create_dir(&inner).unwrap();
+        let resolve =
+            |from: &Path, arg: &str| from_command_line(from, arg.as_ref()).map(PathBuf::from);
+        assert_eq!(resolve(path.parent().unwrap(), name), Ok(path.clone()));
+        let dotted = format!("./{folder}/./{name}");
+        assert_eq!(resolve(dir.path(), &dotted), Ok(path.clone()));
+        assert_eq!(resolve(&inner, path.to_str().unwrap()), Ok(path.clone()));
+
+        // Settings are inherited from the real folders above the file, not from the ones passed on the way.
+        file(&dir, &format!("{folder}/b/_metadata.yml"), b"lang: fa");
+        let up = resolve(&inner, &format!("../{name}")).unwrap();
+        assert_eq!(up.canonicalize().unwrap(), path.canonicalize().unwrap());
+        assert_eq!(open(&up)["path"], json!(up));
+        assert_eq!(open(&up)["projectMetadata"], json!([]));
+        assert!(!up.to_str().unwrap().contains(".."), "{up:?}");
+
+        // A missing file keeps its full path, for the message.
+        let missing = resolve(dir.path(), &format!("אין/../{name}")).unwrap();
+        let error = call("document_open", json!({ "path": missing })).unwrap_err();
+        assert!(error.contains(name) && error.starts_with('/'), "{error}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_line_path_that_is_not_unicode_is_refused_by_name() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let mut arg = "פרק فصل ".as_bytes().to_vec();
+    arg.extend(b"\xe9.qmd");
+    let error = from_command_line(Path::new("/work"), OsStr::from_bytes(&arg)).unwrap_err();
+    assert_eq!(
+        error,
+        "/work/פרק فصل \u{fffd}.qmd: this file's name is not valid Unicode"
+    );
+}
+
+/// Two windows with the same document, saving at the same moment.
+#[test]
+fn of_two_saves_at_once_only_one_wins() {
+    for name in ["פרק.qmd", "فصل.qmd"] {
+        let dir = TempDir::new().unwrap();
+        for round in 0..50 {
+            let path = file(&dir, name, format!("{round}").as_bytes());
+            let hash = open(&path)["hash"].clone();
+            let start = std::sync::Barrier::new(2);
+            let texts = ["ראשון", "ثانٍ"].map(|text| json!(text));
+            let saved = std::thread::scope(|scope| {
+                texts
+                    .each_ref()
+                    .map(|text| {
+                        scope.spawn(|| {
+                            start.wait();
+                            save(&path, text, &hash).is_ok()
+                        })
+                    })
+                    .map(|thread| thread.join().unwrap())
+            });
+            assert_eq!(saved.iter().filter(|ok| **ok).count(), 1, "round {round}");
+            let winner = usize::from(saved[1]);
+            assert_eq!(open(&path)["text"], texts[winner]);
+        }
     }
 }
 

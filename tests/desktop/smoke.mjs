@@ -2,14 +2,14 @@
 // screen, the settings round trip and persistence across a restart, then opens and saves
 // the whole corpus, types into five documents, undoes and redoes the typing,
 // checks the direction of paragraphs and raw lines, creates documents and saves them under new names,
-// and changes open files from outside.
-// Needs WebKitWebDriver, and the programs in tools/toolchain.mjs.
+// changes open files from outside, and opens and closes several windows.
+// Needs WebKitWebDriver, Python 3, and the programs in tools/toolchain.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { env, programs } from '../../tools/toolchain.mjs';
 
 const found = programs('quarto', 'pandoc', 'typst', 'tauriDriver');
@@ -35,6 +35,8 @@ const driver = spawn('xvfb-run', ['-a', found.tauriDriver, '--port', `${PORT}`],
     XDG_CONFIG_HOME: join(home, 'config'), XDG_DATA_HOME: join(home, 'data'),
     QVE_TEST_CHOICE: choice,
   },
+  // Paths on the app's command line start here.
+  cwd: home,
   stdio: ['ignore', 'ignore', 'inherit'],
   detached: true,
 });
@@ -58,8 +60,8 @@ async function until(what, check) {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
-async function session(run) {
-  const { sessionId } = await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: APP } } } });
+async function session(run, args = []) {
+  const { sessionId } = await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: APP, args } } } });
   const js = (script, ...args) => wd('POST', `/session/${sessionId}/execute/sync`, { script, args });
   const report = (text) => until(text, () => js('return document.querySelector("#report").innerText.includes(arguments[0])', text));
   const submit = (path) => js('document.querySelector("#quarto-path").value = arguments[0]; document.querySelector("form").requestSubmit()', path);
@@ -69,7 +71,13 @@ async function session(run) {
   const type = (characters) => wd('POST', `/session/${sessionId}/actions`, { actions: [{ type: 'key', id: 'keyboard',
     actions: [...characters].flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
   const text = (selector) => js('return document.querySelector(arguments[0]).textContent', selector);
-  try { await run({ js, report, submit, ctrl, type, text }); } finally { await wd('DELETE', `/session/${sessionId}`); }
+  const windows = (method, path = '', body) => wd(method, `/session/${sessionId}/window${path}`, body);
+  let ended = false;
+  const end = () => { ended = true; };
+  try { await run({ js, report, submit, ctrl, type, text, windows, end }); } finally {
+    // Closing the last window ended the app, and the session with it.
+    if (!ended) await wd('DELETE', `/session/${sessionId}`);
+  }
 }
 
 try {
@@ -301,6 +309,110 @@ try {
     await js('window.denied = undefined; window.__TAURI_INTERNALS__.invoke("plugin:dialog|open", { options: {} }).then(() => { window.denied = "no" }, () => { window.denied = "yes" })');
     assert.equal(await until('the refusal', () => js('return window.denied')), 'yes');
   });
+  // Files from the command line, one of them missing, each in a window of its own.
+  const cases = [
+    { path: join(home, 'מחקר א', 'פרק א.qmd'), content: 'שָׁלוֹם עולם\r\n', word: 'עולם', first: ' טוב', second: ' רע' },
+    { path: join(home, 'بحث ١', 'فصل١.qmd'), content: 'مرحبًا بكم\r\n', word: 'بكم', first: ' جميعا', second: ' هنا' },
+  ];
+  for (const { path, content } of cases) writeFileSync(path, content);
+  const [hebrew, arabic] = cases;
+  await session(async ({ js, ctrl, type, text, windows, end }) => {
+    const pid = execFileSync('pgrep', ['-nf', APP], { encoding: 'utf8' }).trim();
+    const closeButton = (index) => execFileSync('python3', [resolve('tests/desktop/close-window.py'), pid, `${index}`]);
+    const handles = () => windows('GET', '/handles');
+    const go = (handle) => windows('POST', '', { handle });
+    const shows = async ({ path }) => (await text('#document-name')) === basename(path) && (await text('#message')) === 'Opened';
+    const find = (what, check) => until(what, async () => {
+      for (const handle of await handles()) {
+        await go(handle);
+        if (await check()) return handle;
+      }
+    });
+    const asks = () => js('return document.querySelector("dialog[open]") !== null');
+    const answer = async (question, label) => {
+      await until(question, async () => (await text('#question')).includes(question));
+      await js('[...document.querySelectorAll("dialog button")].find((button) => button.textContent === arguments[0]).click()', label);
+    };
+    const add = async (word, typed) => {
+      await js(`const p = document.querySelector('p[data-kind]'); p.closest('.ProseMirror').focus();
+        getSelection().collapse(p.firstChild, p.firstChild.data.indexOf(arguments[0]) + arguments[0].length)`, word);
+      await type(typed);
+      await until('the typing', async () => (await text('p[data-kind]')).includes(word + typed));
+    };
+    const refused = async (command, args) => {
+      await js('window.refused = undefined; window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then(() => { window.refused = "done" }, (e) => { window.refused = String(e) })', command, args);
+      return until('an answer', () => js('return window.refused'));
+    };
+    const missing = await find('the missing file', async () => (await text('#error')).startsWith(join(home, 'אין', 'غائب.qmd')));
+    for (const one of cases) one.window = await find(one.path, () => shows(one));
+    assert.equal((await handles()).length, 3);
+
+    // The same file in a second window. Windows are numbered in the order they were made.
+    for (const [i, { path, content, word, first, second, window }] of cases.entries()) {
+      await go(window);
+      const before = await handles();
+      await js('document.querySelector("#new-window").click()');
+      const another = await until('another window', async () => (await handles()).find((handle) => !before.includes(handle)));
+      await go(another);
+      await until('its page', () => js('return document.querySelector("#open") !== null'));
+      // It may do no more than the first one, and saves only its own files.
+      for (const command of ['plugin:event|emit', 'plugin:webview|create_webview_window', 'plugin:window|destroy', 'plugin:dialog|open']) {
+        assert.match(await refused(command, {}), /not allowed/, command);
+      }
+      for (const other of [path, cases[1 - i].path]) {
+        assert.match(await refused('document_save', { path: other, text: 'x', expectedHash: '' }), /not opened here/);
+        assert.match(await refused('document_open', { path: other }), /not opened here/);
+      }
+      writeFileSync(choice, path);
+      await ctrl('o');
+      await until('the same file', () => shows({ path }));
+      await ctrl('s');
+      await until('a save', async () => (await text('#message')) === 'Saved');
+      assert.equal(readFileSync(path, 'utf8'), content);
+
+      await go(window);
+      await add(word, first);
+      await ctrl('s');
+      await until('a save', async () => (await text('#message')) === 'Saved');
+      const winner = content.replace(word, word + first);
+      await go(another);
+      await add(word, second);
+      // Neither a save nor a save while closing replaces what the first window wrote.
+      await ctrl('s');
+      await answer('changed outside the editor', 'Cancel');
+      closeButton(3);
+      await answer('before closing', 'Save');
+      await answer('changed outside the editor', 'Cancel');
+      await until('the answer', async () => (await text('#message')) === 'Not saved' && !(await asks()));
+      closeButton(3);
+      await answer('before closing', 'Cancel');
+      assert.ok((await text('p[data-kind]')).includes(word + second));
+      assert.equal(await js('return document.querySelector("#unsaved").hidden'), false);
+      assert.equal(readFileSync(path, 'utf8'), winner);
+      closeButton(3);
+      await answer('before closing', 'Discard');
+      await until('the window to close', async () => !(await handles()).includes(another));
+      assert.equal(readFileSync(path, 'utf8'), winner);
+      cases[i].saved = winner;
+    }
+
+    // Everything is closed at once: each window with changes asks for itself, and the app ends with the last one.
+    for (const { word, second, window } of cases) {
+      await go(window);
+      await add(word, second);
+    }
+    for (const index of [2, 1, 0]) closeButton(index);
+    await until('the clean window to close', async () => !(await handles()).includes(missing));
+    await go(hebrew.window);
+    await answer('before closing', 'Save');
+    await until('the window to close', async () => (await handles()).join() === arabic.window);
+    await go(arabic.window);
+    await until('the question', asks);
+    end();
+    await js('setTimeout(() => document.querySelector("dialog button").click(), 100)');
+    await until('the app to end', async () => !existsSync(`/proc/${pid}`));
+    for (const { path, saved, word, second } of cases) assert.equal(readFileSync(path, 'utf8'), saved.replace(word, word + second));
+  }, ['מחקר א/פרק א.qmd', join('מחקר א', '..', 'بحث ١', 'فصل١.qmd'), 'אין/غائب.qmd']);
   console.log('desktop smoke test passed on WebKitGTK');
 } finally {
   process.kill(-driver.pid);

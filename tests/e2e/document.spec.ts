@@ -126,18 +126,6 @@ for (const { language, text, first, typed, second } of paragraphs) {
     expect(await saved(page)).toBe(text.replace('[@smith2020]', ''));
   });
 
-  test(`unsaved changes are not lost by opening another file: ${language}`, async ({ page }) => {
-    await open(page);
-    await caret(page, first);
-    await page.keyboard.type(typed);
-    await page.getByRole('button', { name: 'Open' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Save your changes before opening another document');
-    await expect(canvas(page)).toContainText(first + typed);
-    await saved(page);
-    await page.getByRole('button', { name: 'Open' }).click();
-    await expect(page.locator('#document-name')).toHaveText('b.qmd');
-  });
-
   test(`what is typed while a save is under way stays marked: ${language}`, async ({ page }) => {
     await open(page);
     await caret(page, first);

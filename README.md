@@ -1,14 +1,14 @@
 # quarto-visual-editor
 A visual editor for Quarto documents targeting qualitative and mixed-methods scholars. RTL-first, citation-centric, Typst-backed PDF output. MIT licensed.
 
-**Status:** M1 in progress. It checks your environment, creates and opens `.qmd` files, and lets you edit them, changing only the lines you touch. Plain paragraphs are edited as text. Everything else is a raw block, edited as its source, with a warning if it is broken. Every edit can be undone and redone. A file changed outside the editor is not overwritten: you choose which version to keep, or compare them first. Each paragraph takes its direction from its first letter, unless the file sets one, and the document's language can be set to Hebrew or Arabic. The app keeps a record of the files it saved in its data folder, never in the files. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
+**Status:** M1 in progress. It checks your environment, creates and opens `.qmd` files, and lets you edit them, changing only the lines you touch. Plain paragraphs are edited as text. Everything else is a raw block, edited as its source, with a warning if it is broken. Every edit can be undone and redone. A file changed outside the editor is not overwritten: you choose which version to keep, or compare them first. Each paragraph takes its direction from its first letter, unless the file sets one, and the document's language can be set to Hebrew or Arabic. Files named on the command line each open in a window, and a window with unsaved changes asks before it closes. The app keeps a record of the files it saved in its data folder, never in the files. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
 
 ## Set up (Fedora container)
 
 ```sh
 sudo dnf install rust cargo clippy rustfmt webkit2gtk4.1-devel openssl-devel \
   libappindicator-gtk3-devel librsvg2-devel libxdo-devel gcc gcc-c++ make file \
-  xorg-x11-server-Xvfb webkitgtk6.0 poppler-utils
+  xorg-x11-server-Xvfb python3 webkitgtk6.0 poppler-utils
 cargo install tauri-driver --version '^2' --locked
 npm ci
 npx playwright install chromium

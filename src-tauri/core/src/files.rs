@@ -40,6 +40,10 @@ pub fn replace(
     }
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
+    // Where files can't be exchanged, this still keeps two windows, or two copies of the app, from replacing
+    // each other's version. A file system without locks is no reason to refuse to save.
+    #[cfg(unix)]
+    let folder = File::open(dir).inspect(|d| drop(d.lock()));
     check(target)?;
     if existing.is_none() {
         temp.persist_noclobber(target)?;
@@ -51,7 +55,7 @@ pub fn replace(
     // Makes the rename itself survive a power cut. The file is already in place, so
     // a file system that can't do this is no reason to report a failed save.
     #[cfg(unix)]
-    let _ = File::open(dir).and_then(|d| d.sync_all());
+    let _ = folder.and_then(|d| d.sync_all());
     Ok(())
 }
 

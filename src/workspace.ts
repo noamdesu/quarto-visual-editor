@@ -1,7 +1,7 @@
 import { Editor } from '@tiptap/core';
 import { closeHistory, redo, undo } from '@tiptap/pm/history';
 import { comparison } from './comparison';
-import { ask } from './dialog';
+import { ask, isAsking } from './dialog';
 import { extensions, NEW_DOCUMENT, parse, serialize, type QmdDocument } from './editor/document';
 import { directions } from './editor/directions';
 import { editing } from './editor/editing';
@@ -9,7 +9,7 @@ import { undoHistory } from './editor/history';
 import { addLanguage, languageProblem, type Language } from './editor/language';
 import { rawBlocks } from './editor/raw';
 import { warnings } from './editor/warnings';
-import { chooseSaveTarget, openDocument, readAgain, saveDocument, type OpenedDocument } from './ipc';
+import { chooseSaveTarget, closeWindow, openDocument, readAgain, saveDocument, windowReady, type OpenedDocument } from './ipc';
 import { pathText } from './path-text';
 
 interface Surfaces {
@@ -41,19 +41,21 @@ interface OpenFile {
 
 /** Messages about a file start with its path, which must not turn the sentence around. */
 function explain(message: string): (string | HTMLElement)[] {
-  const [, path, rest] = /^(\/.*?\.qmd)(: .*)$/is.exec(message) ?? [];
+  const [, path, rest] = /^(\/.*?\.\w+)(: .*)$/is.exec(message) ?? [];
   return path && rest ? [pathText(path), rest] : [message];
 }
 
 const nameOf = (path: string) => path.split('/').at(-1)!;
 
 const LANGUAGES: { id: Language; label: string }[] = [{ id: 'he', label: 'Hebrew' }, { id: 'ar', label: 'Arabic' }];
+const SAVED = 'Saved';
 const CANCEL = { id: 'cancel', label: 'Cancel' };
 
-/** The one open document: creating, opening and saving it, setting its language, and undoing and redoing its edits. */
-export function mountWorkspace(ui: Surfaces): Record<'create' | 'open' | 'save' | 'saveAs' | 'setLanguage' | 'undo' | 'redo', () => void> {
+/** The one open document: creating, opening, saving and closing it, setting its language, and undoing and redoing its edits. */
+export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open' | 'save' | 'saveAs' | 'setLanguage' | 'close' | 'undo' | 'redo', () => void> {
   let file: OpenFile | undefined;
   let busy = false;
+  let closing = false;
 
   /** One action at a time, so a save can't overlap an open or another save. */
   async function run(action: () => Promise<string>): Promise<void> {
@@ -68,6 +70,8 @@ export function mountWorkspace(ui: Surfaces): Record<'create' | 'open' | 'save' 
     } finally {
       busy = false;
     }
+    // The user closed the window meanwhile.
+    if (closing) await close();
   }
 
   const text = ({ opened, editor }: OpenFile) => serialize({ ...opened, root: editor.state.doc });
@@ -119,9 +123,30 @@ export function mountWorkspace(ui: Surfaces): Record<'create' | 'open' | 'save' 
     if (now > before) ui.message.textContent = now === 1 ? '1 warning' : `${now} warnings`;
   }
 
-  /** Asking what to do with the changes comes with #9. Until then they must not vanish. */
-  function keepChanges(): void {
-    if (isUnsaved()) throw 'Save your changes before opening another document';
+  /**
+   * Nothing if the open document may go: it has no unsaved changes, or the user saved or discarded them.
+   * Otherwise what to say while it stays. A save that fails throws.
+   */
+  async function reasonToStay(before: string): Promise<string | undefined> {
+    const view = file?.editor.view;
+    if (view?.composing) {
+      // Leaving the text ends the composition, and what was composed counts. ProseMirror reads it a moment later.
+      view.dom.blur();
+      await new Promise((done) => setTimeout(done, 50));
+      view.focus();
+    }
+    // Typing may have gone on while the file was written.
+    while (isUnsaved()) {
+      const choice = await ask(`Save your changes before ${before}?`, [
+        { id: 'save', label: 'Save' }, { id: 'discard', label: 'Discard' }, CANCEL,
+      ]);
+      if (choice === 'discard') return undefined;
+      if (choice !== 'save') return '';
+      // The user may still cancel choosing where, or load another program's version instead.
+      const outcome = await saveFile(file!);
+      if (outcome !== SAVED) return outcome;
+    }
+    return undefined;
   }
 
   /** Puts a document in the window. Returns how many warnings it has. */
@@ -147,19 +172,30 @@ export function mountWorkspace(ui: Surfaces): Record<'create' | 'open' | 'save' 
     return showWarnings(file);
   }
 
+  function showOpened(chosen: OpenedDocument): string {
+    const broken = show(chosen);
+    return !broken ? 'Opened' : broken === 1 ? 'Opened with a warning' : `Opened with ${broken} warnings`;
+  }
+
+  /** Shows the document the window was opened for, if any. */
+  const start = () => run(async () => {
+    const first = await windowReady();
+    return first ? showOpened(first) : '';
+  });
+
   const create = () => run(async () => {
-    keepChanges();
+    const stay = await reasonToStay('starting a new document');
+    if (stay !== undefined) return stay;
     show({ path: null, hash: null, text: NEW_DOCUMENT, projectMetadata: [] });
     file!.editor.commands.focus('end');
     return 'New document';
   });
 
   const open = () => run(async () => {
-    keepChanges();
+    const stay = await reasonToStay('opening another document');
+    if (stay !== undefined) return stay;
     const chosen = await openDocument();
-    if (!chosen) return '';
-    const broken = show(chosen);
-    return !broken ? 'Opened' : broken === 1 ? 'Opened with a warning' : `Opened with ${broken} warnings`;
+    return chosen ? showOpened(chosen) : '';
   });
 
   /** The document's own state changes only once the file is written. */
@@ -174,7 +210,7 @@ export function mountWorkspace(ui: Surfaces): Record<'create' | 'open' | 'save' 
     // Typing may have gone on while the file was written.
     showUnsaved();
     if (notRecorded) ui.error.textContent = `Saved, but not remembered as a file of yours: ${notRecorded}`;
-    return 'Saved';
+    return SAVED;
   }
 
   /**
@@ -227,10 +263,10 @@ export function mountWorkspace(ui: Surfaces): Record<'create' | 'open' | 'save' 
     return write(target, path, hash);
   }
 
-  const save = () => run(async () => {
-    if (!file) return '';
-    return file.path === null ? writeElsewhere(file) : writeBack(file, file.path);
-  });
+  /** Returns nothing when the user cancels choosing where. */
+  const saveFile = (target: OpenFile) => (target.path === null ? writeElsewhere(target) : writeBack(target, target.path));
+
+  const save = () => run(async () => (file ? saveFile(file) : ''));
 
   const saveAs = () => run(async () => (file ? writeElsewhere(file) : ''));
 
@@ -249,12 +285,25 @@ export function mountWorkspace(ui: Surfaces): Record<'create' | 'open' | 'save' 
     return `Language set to ${language.label}`;
   });
 
+  /** If something else is under way, the window closes after it. An open question has to be answered first. */
+  async function close(): Promise<void> {
+    if (isAsking()) return;
+    closing = true;
+    await run(async () => {
+      closing = false;
+      const stay = await reasonToStay('closing');
+      if (stay === undefined) await closeWindow();
+      return stay ?? '';
+    });
+  }
+
   const travel = (command: typeof undo) => {
     // Back to the text, where the caret now is.
     if (file && command(file.editor.state, file.editor.view.dispatch)) file.editor.view.focus();
   };
 
   return {
+    start: () => void start(), close: () => void close(),
     create: () => void create(), open: () => void open(), save: () => void save(), saveAs: () => void saveAs(), setLanguage: () => void setLanguage(),
     undo: () => travel(undo), redo: () => travel(redo),
   };

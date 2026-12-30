@@ -64,3 +64,10 @@ export interface SaveTarget {
 
 /** Shows the system's save dialog, starting at the document's present path. Null when the user cancels it. */
 export const chooseSaveTarget = (current: string | null) => invoke<SaveTarget | null>('document_save_target', { current });
+
+/** Says that this window can ask about unsaved changes. Returns the document it was opened for, if any. */
+export const windowReady = () => invoke<OpenedDocument | null>('window_ready');
+/** Opens another, empty window. */
+export const openWindow = () => invoke<null>('window_open');
+/** Closes this window without asking. */
+export const closeWindow = () => invoke<null>('window_close');

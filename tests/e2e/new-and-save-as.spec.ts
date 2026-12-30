@@ -52,7 +52,7 @@ for (const { language, label, name, word, n, s } of cases) {
     await caret(page, word);
     await page.keyboard.type('x');
     await button(page, 'New').click();
-    await expect(alert(page)).toHaveText(/^Save your changes/);
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
     await expect(canvas(page)).toContainText(`${word}x`);
     await saved(page);
     for (let i = 0; i < 2; i += 1) {

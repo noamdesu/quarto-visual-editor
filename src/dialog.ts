@@ -1,9 +1,12 @@
 /**
  * Asks a question over the window and resolves to the id of the choice taken. Escape resolves to
  * undefined, which means "do nothing". The focus goes to the first choice, or into `content`
- * if there is any, and afterwards back to where it was.
+ * if there is any. Afterwards it is back where it was, and so is the caret.
  */
 export function ask(question: string, choices: { id: string; label: string }[], content?: HTMLElement): Promise<string | undefined> {
+  const before = document.activeElement;
+  const selection = getSelection()!;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
   const dialog = document.createElement('dialog');
   dialog.setAttribute('aria-labelledby', 'question');
   const heading = document.createElement('p');
@@ -11,13 +14,6 @@ export function ask(question: string, choices: { id: string; label: string }[], 
   heading.textContent = question;
   const buttons = document.createElement('div');
   buttons.className = 'choices';
-  buttons.append(...choices.map(({ id, label }) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.addEventListener('click', () => dialog.close(id));
-    return button;
-  }));
   if (content) {
     // Focusable, so that the keyboard can scroll it.
     content.tabIndex = 0;
@@ -27,9 +23,25 @@ export function ask(question: string, choices: { id: string; label: string }[], 
   dialog.append(heading, ...(content ? [content] : []), buttons);
   document.body.append(dialog);
   return new Promise((resolve) => {
-    dialog.addEventListener('close', () => {
+    // All at once, so that a key pressed right after the answer isn't lost.
+    const answer = (id?: string) => {
+      dialog.close();
       dialog.remove();
-      resolve(dialog.returnValue || undefined);
+      // A click in the dialog moved the caret. Putting it back can move the focus, so that comes last.
+      if (anchorNode?.isConnected && focusNode?.isConnected) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+      if (before instanceof HTMLElement) before.focus();
+      resolve(id);
+    };
+    buttons.append(...choices.map(({ id, label }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', () => answer(id));
+      return button;
+    }));
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      answer();
     });
     dialog.showModal();
   });

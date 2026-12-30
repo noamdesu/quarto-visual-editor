@@ -1,7 +1,8 @@
 //! Reading and writing .qmd files.
 
+use std::ffi::OsStr;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -29,6 +30,23 @@ pub fn open(path: &Path) -> io::Result<Opened> {
         text,
         hash,
         project_metadata: project_metadata(path),
+    })
+}
+
+/// The absolute path a command line argument names, for an app started in the folder `from`.
+/// Paths reach the editor window as text, so one that isn't valid Unicode is refused.
+pub fn from_command_line(from: &Path, arg: &OsStr) -> Result<String, String> {
+    let mut path: PathBuf = from.join(arg).components().collect();
+    // `..` would hide which folders the document is in. A missing folder is reported when the file is opened.
+    if path.components().any(|part| part == Component::ParentDir)
+        && let (Some(name), Some(folder)) = (path.file_name(), path.parent())
+        && let Ok(folder) = folder.canonicalize()
+    {
+        path = folder.join(name);
+    }
+    path.into_os_string().into_string().map_err(|path| {
+        let shown = path.display();
+        format!("{shown}: this file's name is not valid Unicode")
     })
 }
 

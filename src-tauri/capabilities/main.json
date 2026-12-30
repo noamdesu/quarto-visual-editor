@@ -1,14 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The editor window may call only the editor's own commands.",
-  "windows": ["main"],
+  "description": "Every editor window may call only the editor's own commands.",
+  "windows": ["main", "main-*"],
   "permissions": [
     "allow-document-open",
     "allow-document-save",
     "allow-document-save-target",
     "allow-environment-check",
     "allow-settings-get",
-    "allow-settings-set-quarto-path"
+    "allow-settings-set-quarto-path",
+    "allow-window-close",
+    "allow-window-open",
+    "allow-window-ready"
   ]
 }
