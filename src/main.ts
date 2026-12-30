@@ -38,3 +38,4 @@ const workspace = mountWorkspace({
 find('open').addEventListener('click', workspace.open);
 find('save').addEventListener('click', workspace.save);
 onShortcut({ KeyO: workspace.open, KeyS: workspace.save });
+onShortcut({ KeyZ: workspace.undo, 'Shift+KeyZ': workspace.redo, KeyY: workspace.redo }, { edits: true });

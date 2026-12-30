@@ -25,12 +25,12 @@ async function start(page: Page, opens: unknown[], saves: unknown[] = []) {
 const calls = (page: Page): Promise<Call[]> => page.evaluate(() => (window as any).calls);
 
 /** A key press as the browser reports it under another keyboard layout. */
-const press = (page: Page, code: string, key: string) =>
-  page.evaluate(([code, key]) => {
-    const event = new KeyboardEvent('keydown', { code, key, ctrlKey: true, bubbles: true, cancelable: true });
+const press = (page: Page, code: string, key: string, more: Pick<KeyboardEventInit, 'ctrlKey' | 'metaKey' | 'shiftKey' | 'repeat' | 'isComposing'> = {}) =>
+  page.evaluate(([code, key, more]) => {
+    const event = new KeyboardEvent('keydown', { code, key, ctrlKey: true, bubbles: true, cancelable: true, ...more });
     (document.activeElement ?? document.body).dispatchEvent(event);
     return event.defaultPrevented;
-  }, [code, key]);
+  }, [code, key, more] as const);
 
 const canvas = (page: Page) => page.getByRole('region', { name: 'Document' });
 const fixture = (name: string) => readFileSync(`fixtures/corpus/${name}.qmd`, 'utf8');
@@ -113,6 +113,11 @@ const saved = async (page: Page): Promise<string> => {
   await expect(page.locator('#message')).toHaveText('Saved');
   return (await calls(page)).filter(({ command }) => command === 'document_save').at(-1)!.args.text;
 };
+const paste = (page: Page, data: Record<string, string>) => page.evaluate((data) => {
+  const clipboardData = new DataTransfer();
+  for (const [type, value] of Object.entries(data)) clipboardData.setData(type, value);
+  document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+}, data);
 const unsaved = (page: Page) => page.getByRole('img', { name: 'Unsaved changes' });
 
 const paragraphs = [
@@ -206,13 +211,8 @@ for (const { language, text, first, typed, second } of paragraphs) {
 
   test(`text is pasted as text, and a copied citation stays one: ${language}`, async ({ page }) => {
     await open(page);
-    const paste = (data: Record<string, string>) => page.evaluate((data) => {
-      const clipboardData = new DataTransfer();
-      for (const [type, value] of Object.entries(data)) clipboardData.setData(type, value);
-      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-    }, data);
     await caret(page, second);
-    await paste({ 'text/plain': ` *${first}*\nb\n\nc` });
+    await paste(page, { 'text/plain': ` *${first}*\nb\n\nc` });
     expect(await saved(page)).toBe(`${text} \\*${first}\\*\r\nb\r\n\r\nc`);
     const copied = await page.evaluate(async () => {
       const root = document.querySelector('.ProseMirror')!;
@@ -225,7 +225,7 @@ for (const { language, text, first, typed, second } of paragraphs) {
     });
     expect(copied['text/plain']).toContain('[@smith2020]');
     await caret(page, 'c');
-    await paste(copied);
+    await paste(page, copied);
     await expect(canvas(page).locator('[data-protected]')).toHaveCount(2);
     expect(await saved(page)).toContain(`c${text.slice(0, text.indexOf('\r\n\r\n'))}`);
   });
@@ -394,11 +394,7 @@ for (const { language, word, typed, prose } of raws) {
       return clipboardData.getData('text/html');
     });
     await caret(page, prose);
-    await page.evaluate((html) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData('text/html', html);
-      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-    }, copied);
+    await paste(page, { 'text/html': copied });
     expect(await saved(page)).toBe(`${prose}- ${word}\n\\- b [@smith2020]\n\n- ${word}\n- b\n`);
   });
 
@@ -415,6 +411,210 @@ for (const { language, word, typed, prose } of raws) {
     await page.mouse.up();
     await expect(canvas(page).locator('[data-protected]')).toHaveCount(0);
     await expect(canvas(page).locator('pre')).toHaveText(`- ${word}\n- b${prose} [@smith2020]`);
+  });
+}
+
+const undos = [
+  { language: 'Hebrew', z: 'ז', y: 'ט', text: fixture('niqqud'), word: 'עוֹלָם', typed: ' טוֹב' },
+  { language: 'Arabic', z: 'ئ', y: 'غ', text: fixture('arabic-diacritics'), word: 'جَمِيلَةٌ', typed: ' جِدًّا' },
+];
+for (const { language, z, y, text, word, typed } of undos) {
+  const show = async (page: Page, content = text) => {
+    await start(page, [{ path: '/a.qmd', text: content, hash: 'one' }], Array.from({ length: 40 }, () => ({ hash: 'next' })));
+    await page.getByRole('button', { name: 'Open' }).click();
+    await expect(page.locator('#message')).toHaveText('Opened');
+  };
+  const undo = (page: Page, more = {}) => press(page, 'KeyZ', z, more);
+  const redo = (page: Page) => press(page, 'KeyZ', z, { shiftKey: true });
+  /** The text before the caret in its block. */
+  const beforeCaret = (page: Page) => page.evaluate(() => {
+    const { focusNode, focusOffset } = getSelection()!;
+    const range = document.createRange();
+    range.setStart((focusNode as Text).parentElement!.closest('[data-kind]')!, 0);
+    range.setEnd(focusNode!, focusOffset);
+    return range.toString();
+  });
+
+  test(`undo and redo restore the exact bytes and the caret: ${language}`, async ({ page }) => {
+    await show(page);
+    await caret(page, word);
+    const place = await beforeCaret(page);
+    await page.keyboard.type(typed);
+    const edited = text.replace(word, word + typed);
+    expect(await undo(page)).toBe(true);
+    await expect(unsaved(page)).toBeHidden();
+    expect(await beforeCaret(page)).toBe(place);
+    expect(await saved(page)).toBe(text);
+    for (const again of [() => redo(page), () => press(page, 'KeyY', y), () => redo(page)]) {
+      expect(await again()).toBe(true);
+      await expect(unsaved(page)).toBeVisible();
+      expect(await beforeCaret(page)).toBe(place + typed);
+      await undo(page, { ctrlKey: false, metaKey: true });
+      await expect(unsaved(page)).toBeHidden();
+    }
+    await redo(page);
+    expect(await saved(page)).toBe(edited);
+  });
+
+  test(`undo brings the caret and the selection back every time, not only the first: ${language}`, async ({ page }) => {
+    await show(page, `${word} a\n\n${word} b`);
+    const selected = () => page.evaluate(() => getSelection()!.toString());
+    const goBackAndForth = async (check: () => Promise<void>) => {
+      for (let i = 0; i < 3; i += 1) {
+        await undo(page);
+        await check();
+        await caret(page, ' b'); // Looking around between the steps changes nothing.
+        await redo(page);
+      }
+      await undo(page);
+      await check();
+    };
+    await caret(page, word, 'before');
+    await page.keyboard.press('Delete');
+    await goBackAndForth(async () => {
+      await expect(unsaved(page)).toBeHidden();
+      expect(await beforeCaret(page)).toBe('');
+    });
+    // A new edit in place of the undone one has its own selection.
+    await caret(page, word, 'before');
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Shift+ArrowLeft');
+    const chosen = await selected();
+    expect(chosen).not.toBe('');
+    await page.keyboard.type('x');
+    await goBackAndForth(async () => expect(await selected()).toBe(chosen));
+    expect(await saved(page)).toBe(`${word} a\n\n${word} b`);
+  });
+
+  test(`undo stops at a save made partway, however fast the typing: ${language}`, async ({ page }) => {
+    await show(page);
+    await caret(page, word);
+    await page.keyboard.type(typed);
+    const first = await saved(page);
+    await page.keyboard.type('!');
+    await expect(unsaved(page)).toBeVisible();
+    await undo(page);
+    await expect(unsaved(page)).toBeHidden();
+    await undo(page);
+    await expect(unsaved(page)).toBeVisible();
+    await expect(canvas(page)).not.toContainText(word + typed);
+    await redo(page);
+    await expect(unsaved(page)).toBeHidden();
+    await redo(page);
+    await expect(unsaved(page)).toBeVisible();
+    expect(await saved(page)).toBe(first.replace(word + typed, `${word}${typed}!`));
+  });
+
+  test(`a new edit after undo leaves nothing to redo: ${language}`, async ({ page }) => {
+    await show(page);
+    await caret(page, word);
+    await page.keyboard.type(typed);
+    await undo(page);
+    await page.keyboard.type('!');
+    await redo(page);
+    await press(page, 'KeyY', y);
+    expect(await saved(page)).toBe(text.replace(word, `${word}!`));
+  });
+
+  test(`every kind of edit is undone to the exact source: ${language}`, async ({ page }) => {
+    const content = `\ufeff${word} [@smith2020] *a*\r\n\r\n\r\n- ${word}  \r\n* b\r\n\r\n${word} end`;
+    await show(page, content);
+    const edits: (() => Promise<unknown>)[] = [
+      async () => { await caret(page, ' end', 'before'); await page.keyboard.press('Enter'); },
+      () => page.keyboard.press('Backspace'),
+      () => page.keyboard.press('Backspace'),
+      () => paste(page, { 'text/plain': `${word}\n\n${word}` }),
+      async () => { await caret(page, `- ${word}`); await page.keyboard.press('Enter'); },
+      () => page.keyboard.type(typed),
+      async () => { await caret(page, ' ', 'after'); await page.keyboard.press('Delete'); await page.keyboard.press('Delete'); },
+      async () => { await canvas(page).locator('p').last().click({ clickCount: 3 }); await page.keyboard.press('Backspace'); },
+    ];
+    // A save parts the steps.
+    const states = [content];
+    for (const edit of edits) {
+      await edit();
+      await expect(unsaved(page)).toBeVisible();
+      states.push(await saved(page));
+    }
+    for (const state of states.slice(0, -1).reverse()) {
+      await undo(page);
+      expect(await saved(page)).toBe(state);
+    }
+    for (const state of states.slice(1)) {
+      await redo(page);
+      expect(await saved(page)).toBe(state);
+    }
+  });
+
+  test(`undo works from outside the text, repeats while held, and leaves other fields alone: ${language}`, async ({ page }) => {
+    await show(page);
+    await caret(page, word);
+    await page.keyboard.type(typed);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('#message')).toHaveText('Saved');
+    await caret(page, word + typed);
+    await page.keyboard.type('!');
+    await page.getByRole('button', { name: 'Open' }).focus();
+    await undo(page);
+    await expect(unsaved(page)).toBeHidden();
+    await expect(canvas(page).locator('.ProseMirror')).toBeFocused();
+    await undo(page, { repeat: true });
+    await expect(unsaved(page)).toBeVisible();
+    await expect(canvas(page)).not.toContainText(word + typed);
+
+    await page.getByText('Environment').click();
+    await page.locator('#quarto-path').fill(word);
+    expect(await undo(page)).toBe(false);
+    expect(await redo(page)).toBe(false);
+    await expect(canvas(page)).not.toContainText(word + typed);
+  });
+
+  test(`the webview's own undo undoes the document: ${language}`, async ({ page }) => {
+    await show(page);
+    await caret(page, word);
+    await page.keyboard.type(typed);
+    const ask = (inputType: string) => canvas(page).locator('.ProseMirror').evaluate((root, inputType) =>
+      root.dispatchEvent(new InputEvent('beforeinput', { inputType, bubbles: true, cancelable: true })), inputType);
+    expect(await ask('historyUndo')).toBe(false);
+    await expect(unsaved(page)).toBeHidden();
+    expect(await ask('historyRedo')).toBe(false);
+    await expect(canvas(page)).toContainText(word + typed);
+  });
+
+  test(`a composed word is undone whole, and a shortcut can't break into it: ${language}`, async ({ page }) => {
+    await show(page);
+    await caret(page, word);
+    const client = await page.context().newCDPSession(page);
+    const compose = (text: string) => client.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+    await compose(typed.slice(0, 2));
+    await undo(page, { isComposing: true });
+    await expect(canvas(page)).toContainText(word + typed.slice(0, 2));
+    await compose(typed);
+    await client.send('Input.insertText', { text: typed });
+    await expect(canvas(page)).toContainText(word + typed);
+    await undo(page);
+    await expect(unsaved(page)).toBeHidden();
+    expect(await saved(page)).toBe(text);
+    await redo(page);
+    expect(await saved(page)).toBe(text.replace(word, word + typed));
+  });
+
+  test(`the way back to the opened file has no limit: ${language}`, async ({ page }) => {
+    await show(page);
+    await caret(page, word);
+    await page.evaluate((letter) => {
+      // Each letter comes long after the one before.
+      const now = Date.now;
+      for (let i = 1; i <= 150; i += 1) {
+        Date.now = () => now() + i * 1000;
+        document.execCommand('insertText', false, letter);
+        (document.querySelector('.ProseMirror') as any).editor.view.domObserver.flush();
+      }
+    }, typed.slice(1, 2));
+    await expect(canvas(page)).toContainText(typed.slice(1, 2).repeat(150));
+    await undo(page);
+    await expect(canvas(page)).toContainText(typed.slice(1, 2).repeat(149));
+    for (let i = 0; i < 149; i += 1) await undo(page);
+    await expect(unsaved(page)).toBeHidden();
   });
 }
 

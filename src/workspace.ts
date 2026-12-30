@@ -1,6 +1,8 @@
 import { Editor } from '@tiptap/core';
+import { closeHistory, redo, undo } from '@tiptap/pm/history';
 import { extensions, parse, serialize, type QmdDocument } from './editor/document';
 import { editing } from './editor/editing';
+import { undoHistory } from './editor/history';
 import { rawBlocks } from './editor/raw';
 import { warnings } from './editor/warnings';
 import { openDocument, saveDocument } from './ipc';
@@ -36,8 +38,8 @@ function explain(message: string): (string | HTMLElement)[] {
   return path && rest ? [pathText(path), rest] : [message];
 }
 
-/** The one open document, and opening and saving it. */
-export function mountWorkspace(ui: Surfaces): { open: () => void; save: () => void } {
+/** The one open document: opening it, saving it, and undoing and redoing its edits. */
+export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 'redo', () => void> {
   let file: OpenFile | undefined;
   let busy = false;
 
@@ -105,7 +107,7 @@ export function mountWorkspace(ui: Surfaces): { open: () => void; save: () => vo
     // The editor is built before the old one goes, so a failure leaves that one in place.
     const element = document.createElement('div');
     const editor = new Editor({
-      element, extensions: [...extensions, editing, rawBlocks], content: opened.root.toJSON(), onUpdate: changed,
+      element, extensions: [...extensions, editing, undoHistory, rawBlocks], content: opened.root.toJSON(), onUpdate: changed,
       editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document text' } },
     });
     file?.editor.destroy();
@@ -123,6 +125,9 @@ export function mountWorkspace(ui: Surfaces): { open: () => void; save: () => vo
   const save = () => run(async () => {
     if (!file) return '';
     const saved = text(file);
+    // Undo stops here, even when the typing goes straight on. A composition must not be disturbed.
+    const { view } = file.editor;
+    if (!view.composing) view.dispatch(closeHistory(view.state.tr));
     file.hash = (await saveDocument(file.path, saved, file.hash)).hash;
     file.saved = saved;
     // Typing may have gone on while the file was written.
@@ -130,5 +135,10 @@ export function mountWorkspace(ui: Surfaces): { open: () => void; save: () => vo
     return 'Saved';
   });
 
-  return { open: () => void open(), save: () => void save() };
+  const travel = (command: typeof undo) => {
+    // Back to the text, where the caret now is.
+    if (file && command(file.editor.state, file.editor.view.dispatch)) file.editor.view.focus();
+  };
+
+  return { open: () => void open(), save: () => void save(), undo: () => travel(undo), redo: () => travel(redo) };
 }

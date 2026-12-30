@@ -73,14 +73,6 @@ export const editing = Extension.create({
         view.dispatch(tr.insertText(text, tr.mapping.map(at)));
         return true;
       },
-      handleDOMEvents: {
-        // The webview's own undo doesn't know the document. Real undo is #4.
-        beforeinput(_view, event) {
-          if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return false;
-          event.preventDefault();
-          return true;
-        },
-      },
     },
   })],
 });

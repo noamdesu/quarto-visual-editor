@@ -1,6 +1,6 @@
 // Starts the built app on real WebKitGTK through tauri-driver and checks the startup
 // screen, the settings round trip and persistence across a restart, then opens and saves
-// the whole corpus and types into three documents.
+// the whole corpus, types into five documents, and undoes and redoes the typing.
 // Needs WebKitWebDriver, and the programs in tools/toolchain.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -130,12 +130,24 @@ try {
       await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')).startsWith('Opened'));
       await js(`const p = document.querySelector(arguments[1]); p.closest('.ProseMirror').focus();
         const node = p.firstChild; getSelection().collapse(node, node.data.indexOf(arguments[0]) + arguments[0].length)`, word, block);
+      const shown = () => text('.ProseMirror');
+      const before = await shown();
       await type(typed);
-      await until('the unsaved mark', () => js('return !document.querySelector("#unsaved").hidden'));
-      await ctrl('s');
-      await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
-      assert.equal(await js('return document.querySelector("#unsaved").hidden'), true);
-      assert.equal(readFileSync(path, 'utf8'), original.replace(word, word + typed));
+      const savesAs = async (bytes) => {
+        await until('the unsaved mark', () => js('return !document.querySelector("#unsaved").hidden'));
+        await ctrl('s');
+        await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
+        assert.equal(await js('return document.querySelector("#unsaved").hidden'), true);
+        assert.equal(readFileSync(path, 'utf8'), bytes);
+      };
+      const edited = original.replace(word, word + typed);
+      await savesAs(edited);
+      // However many steps the typing became, undo leads back to the same bytes, and redo to the edited ones.
+      const after = await shown();
+      for (const [key, goal, bytes] of [['z', before, original], ['y', after, edited]]) {
+        await until(`Ctrl+${key} to finish`, async () => (await shown()) === goal || void await ctrl(key));
+        await savesAs(bytes);
+      }
     }
     const untouched = join(home, 'אחר.qmd');
     writeFileSync(untouched, 'שלום');
