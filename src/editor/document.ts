@@ -5,7 +5,8 @@
 import { getSchema, Node, type Extensions } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { scan, shownSource, type Block, type BlockKind } from './blocks';
-import { isCode, readInline } from './inline';
+import { explicitDirection } from './direction';
+import { isCitation, isCode, readInline } from './inline';
 
 export { serialize } from './save';
 
@@ -19,7 +20,7 @@ export interface QmdDocument {
 }
 
 const direction: Partial<Record<BlockKind, string>> = {
-  metadata: 'ltr', code: 'ltr', // `source` is decided line by line in app.css and raw.ts.
+  metadata: 'ltr', code: 'ltr', // `source` is decided line by line in directions.ts.
 };
 
 export const extensions: Extensions = [
@@ -32,6 +33,7 @@ export const extensions: Extensions = [
     whitespace: 'pre',
     // Raw blocks are copied as `pre`, and pasted into prose as text with its line breaks.
     parseHTML: () => [{ tag: 'p' }, { tag: 'pre', preserveWhitespace: 'full' }],
+    // `directions` puts the real direction in place of `auto`, which is for text copied elsewhere.
     renderHTML: () => ['p', { 'data-kind': 'paragraph', dir: 'auto' }, 0],
   }),
   // A construct inside a paragraph that isn't edited visually yet. It moves and goes as one piece.
@@ -43,9 +45,11 @@ export const extensions: Extensions = [
     parseHTML: () => [{ tag: '[data-protected]', getAttrs: (element) => ({ source: element.textContent }) }],
     renderHTML: ({ node }) => {
       const source = node.attrs.source as string;
-      // The paragraph's `dir="auto"` skips a bdi, and looks inside a span.
-      if (/^(?:[*_~]|!?\[(?!-?@))/.test(source)) return ['span', { 'data-protected': '' }, source];
-      return ['bdi', { 'data-protected': '', dir: isCode(source) ? 'ltr' : 'auto' }, source];
+      const dir = isCode(source) ? 'ltr' : isCitation(source) ? 'auto' : explicitDirection(/\{[^{}]*\}$/.exec(source)?.[0] ?? '');
+      if (dir) return ['bdi', { 'data-protected': '', dir }, source];
+      // Formatted text runs the way its paragraph does. A bdi with no `dir` would choose for itself.
+      if (/^(?:[*_~]|!?\[(?!\^))/.test(source)) return ['span', { 'data-protected': '' }, source];
+      return ['bdi', { 'data-protected': '', dir: 'auto' }, source];
     },
     renderText: ({ node }) => node.attrs.source as string,
   }),

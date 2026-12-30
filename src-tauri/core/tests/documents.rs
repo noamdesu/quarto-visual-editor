@@ -46,6 +46,31 @@ fn open(path: &Path) -> Value {
     call("document_open", json!({ "path": path })).unwrap()
 }
 
+#[test]
+fn opening_brings_the_metadata_the_document_inherits_outermost_first() {
+    for name in ["פרק.qmd", "فصل.qmd"] {
+        let dir = TempDir::new().unwrap();
+        let inherited = |path: &Path| open(path)["projectMetadata"].clone();
+        let path = file(&dir, &format!("a/b/{name}"), b"x");
+        assert_eq!(inherited(&path), json!([]));
+
+        // Outside a project, only the document's own folder counts.
+        file(&dir, "a/_metadata.yml", b"lang: ur");
+        file(&dir, "a/b/_metadata.yaml", b"dir: rtl");
+        assert_eq!(inherited(&path), json!(["dir: rtl"]));
+
+        file(&dir, "_quarto.yml", b"lang: fa");
+        file(&dir, "a/_quarto.yaml", "lang: he # עברית عربية".as_bytes());
+        let layers = json!(["lang: he # עברית عربية", "lang: ur", "dir: rtl"]);
+        assert_eq!(inherited(&path), layers, "the nearest project");
+
+        // Of the two spellings Quarto takes .yml. One that can't be read must not keep the document closed.
+        file(&dir, "a/_quarto.yml", b"lang: ar");
+        file(&dir, "a/_metadata.yml", b"caf\xe9");
+        assert_eq!(inherited(&path), json!(["lang: ar", "dir: rtl"]));
+    }
+}
+
 fn save(path: &Path, text: &Value, expected: &Value) -> Result<Value, String> {
     call(
         "document_save",

@@ -1,6 +1,7 @@
 import { Editor } from '@tiptap/core';
 import { closeHistory, redo, undo } from '@tiptap/pm/history';
 import { extensions, parse, serialize, type QmdDocument } from './editor/document';
+import { directions } from './editor/directions';
 import { editing } from './editor/editing';
 import { undoHistory } from './editor/history';
 import { rawBlocks } from './editor/raw';
@@ -107,7 +108,7 @@ export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 
     // The editor is built before the old one goes, so a failure leaves that one in place.
     const element = document.createElement('div');
     const editor = new Editor({
-      element, extensions: [...extensions, editing, undoHistory, rawBlocks], content: opened.root.toJSON(), onUpdate: changed,
+      element, extensions: [...extensions, editing, undoHistory, rawBlocks, directions.configure({ projectMetadata: chosen.projectMetadata })], content: opened.root.toJSON(), onUpdate: changed,
       editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document text' } },
     });
     file?.editor.destroy();

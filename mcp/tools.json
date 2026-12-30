@@ -31,7 +31,7 @@
       "name": "document_open",
       "status": "available",
       "milestone": "M1",
-      "description": "Read a .qmd file: its exact text, including any byte order mark and line endings, plus the SHA-256 of its bytes. In the editor window the path comes from the system's open dialog.",
+      "description": "Read a .qmd file: its exact text, including any byte order mark and line endings, plus the SHA-256 of its bytes and the texts of the _quarto.yml and _metadata.yml files it inherits settings from, outermost first (projectMetadata). In the editor window the path comes from the system's open dialog.",
       "inputSchema": {
         "type": "object",
         "properties": { "path": { "type": "string" } },

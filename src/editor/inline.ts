@@ -43,8 +43,47 @@ const OPAQUE = [
 ];
 /** Whether a construct is code, math, a tag or a shortcode, which run left to right whatever they hold. */
 export const isCode = (construct: string) => /^(?:[`$\\&{]|<(?!!--))/.test(construct);
-/** Whether a construct is a citation, which has a direction of its own. */
-export const isCitation = (construct: string) => /^\[?-?@/.test(construct);
+/** Whether a construct is a citation, which has a direction of its own: `@key`, or a bracket with one inside and nothing after it. */
+export function isCitation(construct: string): boolean {
+  if (!construct.startsWith('[')) return /^-?@/.test(construct);
+  const inner = bracketed(construct);
+  return inner.length === construct.length - 2 && readInline(inner).some((part) => part.protected && /^-?@/.test(part.source));
+}
+export const isNote = (construct: string) => /^(?:\^\[|\[\^)/.test(construct);
+
+/** What stands between the first `[` of a construct and the `]` that closes it. */
+function bracketed(construct: string): string {
+  const rest = construct.slice(construct.indexOf('[') + 1);
+  let length = 0;
+  for (const part of readInline(rest)) {
+    if (part.source === ']') break;
+    length += part.source.length;
+  }
+  return rest.slice(0, length);
+}
+
+const blank = (text: string) => text.replace(/\S/g, ' ');
+
+/**
+ * The text as a reader sees it, with everything else turned to spaces: marks, code, math, citations, notes, addresses
+ * and attributes. Every character that stays keeps its place.
+ */
+export function prose(source: string, depth = 0): string {
+  return readInline(source).map((part) => (part.protected ? proseOf(part.source, depth) : part.source)).join('');
+}
+
+function proseOf(construct: string, depth: number): string {
+  // An address in angle brackets is shown as it is.
+  if (/^<[^\s<>/!?:@]+[:@][^\s<>]*>$/.test(construct)) return construct;
+  // Real text is never nested this deep.
+  if (depth > 8 || isCode(construct) || construct.startsWith('<!--') || isNote(construct) || isCitation(construct)) return blank(construct);
+  const marks = /^(?:\*{1,3}|_{1,3}|~~?|\^)/.exec(construct)?.[0].length;
+  if (marks) return ' '.repeat(marks) + prose(construct.slice(marks, -marks), depth + 1) + ' '.repeat(marks);
+  if (!/^!?\[/.test(construct)) return blank(construct);
+  const from = construct.indexOf('[') + 1;
+  const inner = bracketed(construct);
+  return ' '.repeat(from) + prose(inner, depth + 1) + blank(construct.slice(from + inner.length));
+}
 const ESCAPE = /\\[!-/:-@[-`{-~]/y;
 const ATTRIBUTES = /\{[^{}]*\}/y;
 const TARGET = /\((?:\\[^]|[^()\\]|\([^()]*\))*\)/y;

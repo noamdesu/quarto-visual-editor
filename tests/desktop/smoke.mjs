@@ -1,6 +1,7 @@
 // Starts the built app on real WebKitGTK through tauri-driver and checks the startup
 // screen, the settings round trip and persistence across a restart, then opens and saves
-// the whole corpus, types into five documents, and undoes and redoes the typing.
+// the whole corpus, types into five documents, undoes and redoes the typing, and
+// checks the direction of paragraphs and raw lines.
 // Needs WebKitWebDriver, and the programs in tools/toolchain.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -129,7 +130,9 @@ try {
       await ctrl('o');
       await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')).startsWith('Opened'));
       await js(`const p = document.querySelector(arguments[1]); p.closest('.ProseMirror').focus();
-        const node = p.firstChild; getSelection().collapse(node, node.data.indexOf(arguments[0]) + arguments[0].length)`, word, block);
+        const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode() && !walker.currentNode.data.includes(arguments[0]));
+        const node = walker.currentNode; getSelection().collapse(node, node.data.indexOf(arguments[0]) + arguments[0].length)`, word, block);
       const shown = () => text('.ProseMirror');
       const before = await shown();
       await type(typed);
@@ -148,6 +151,41 @@ try {
         await until(`Ctrl+${key} to finish`, async () => (await shown()) === goal || void await ctrl(key));
         await savesAs(bytes);
       }
+    }
+    // Direction: every paragraph has its own, a raw line follows its div, and a project's language is the fallback.
+    for (const [lang, script, word, height] of [['he', 'he', 'שלום', 1.72], ['ar', 'ar', 'مرحبا', 1.85]]) {
+      const project = join(home, `פרויקט مشروع ${lang}`);
+      mkdirSync(join(project, 'א ب'), { recursive: true });
+      writeFileSync(join(project, '_quarto.yml'), `lang: ${lang}\n`);
+      const path = join(project, 'א ب', `${lang}.qmd`);
+      const source = `2024 — S ${word}\n\n2024\n\n[@said1978] ${word}.\n\n::: {dir='rtl'}\n[@a] Smith\n\n12\n:::\n\n- S ${word}\n`;
+      writeFileSync(path, source);
+      writeFileSync(choice, path);
+      await ctrl('o');
+      await until(`${lang}.qmd to open`, async () => (await text('#document-name')) === `${lang}.qmd` && (await text('#message')).startsWith('Opened'));
+      const look = () => js(`return [...document.querySelectorAll('p[data-kind]')].map((p) => [getComputedStyle(p).direction, p.dataset.script,
+        (parseFloat(getComputedStyle(p).lineHeight) / parseFloat(getComputedStyle(p).fontSize)).toFixed(2)])`);
+      const own = ['rtl', script, height.toFixed(2)];
+      assert.deepEqual(await look(), [['ltr', 'la', '1.65'], own, own]);
+      // Which side of its block the first letter of a raw line is on.
+      const side = (word, block) => js(`const pre = document.querySelectorAll('pre[data-kind=source]')[arguments[1]];
+        const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const at = walker.currentNode.data.indexOf(arguments[0]);
+          if (at === -1) continue;
+          const range = document.createRange();
+          range.setStart(walker.currentNode, at);
+          range.setEnd(walker.currentNode, at + 1);
+          const [box, whole] = [range.getBoundingClientRect(), pre.getBoundingClientRect()];
+          return box.x + box.width / 2 < whole.x + whole.width / 2 ? 'left' : 'right';
+        }`, word, block);
+      assert.deepEqual([await side(':::', 0), await side('Smith', 0), await side('12', 0), await side('S', 1)], ['left', 'right', 'right', 'left'], `raw lines in ${lang}`);
+      await js(`const p = document.querySelector('p[data-kind]'); p.closest('.ProseMirror').focus(); getSelection().collapse(p.firstChild, p.firstChild.data.indexOf('S') + 1)`);
+      await type('\ue003');
+      await until('the direction to follow the text', async () => (await look())[0].join() === own.join());
+      await ctrl('s');
+      await until(`${lang}.qmd to save`, async () => (await text('#message')) === 'Saved');
+      assert.equal(readFileSync(path, 'utf8'), source.replace('S ', ' '));
     }
     const untouched = join(home, 'אחר.qmd');
     writeFileSync(untouched, 'שלום');

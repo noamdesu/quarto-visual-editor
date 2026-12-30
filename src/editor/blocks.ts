@@ -1,5 +1,7 @@
 /** Finds the blocks of a document by their first and last lines. */
 
+import { explicitDirection, type Direction } from './direction';
+
 /** All but `paragraph` are raw blocks: shown and edited as they are written. `source` is anything not edited visually yet. */
 export type BlockKind = 'metadata' | 'code' | 'paragraph' | 'source';
 
@@ -30,8 +32,9 @@ function splitLines(source: string): Line[] {
 const BLANK = /^[ \t]*$/;
 // No two alternatives may match the same text: a long line would take exponential time.
 const LIST_MARKER = String.raw`(?:[-*+]|\(?(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]{2,}|#|@[\w-]*)[.)])`;
-/** A fence may sit inside a list item or a quote. */
-const CODE_OPEN = new RegExp(String.raw`^((?:[ \t>]|${LIST_MARKER}(?=[ \t]))*)(\x60{3,}(?=[^\x60]*$)|~{3,})`);
+/** What a line may start with inside a list item or a quote. */
+const NESTING = String.raw`(?:[ \t>]|${LIST_MARKER}(?=[ \t]))*`;
+const CODE_OPEN = new RegExp(String.raw`^(${NESTING})(\x60{3,}(?=[^\x60]*$)|~{3,})`);
 const DIV_OPEN = /^ {0,3}:{3,}[ \t]*[^\s:]/;
 const DIV_CLOSE = /^ {0,3}:{3,}[ \t]*$/;
 /** Constructs whose content is not Markdown and may hold blank lines, with what ends each. */
@@ -195,17 +198,43 @@ export function scan(source: string): Block[] {
   return blocks;
 }
 
+/** A line of a raw block that isn't code, and what its markup says about its direction. */
+export interface ProseLine extends Line {
+  /** The explicit direction of the nearest div around it that has one. */
+  container: Direction | null;
+  /** Whether it opens or closes a div. */
+  fence: boolean;
+  heading: boolean;
+  /** How much of it is quote and list markers. */
+  marker: number;
+}
+
+const PROSE_LINE = new RegExp(String.raw`^(${NESTING})(?:(:{3,})[ \t]*([^:]*)|(#{1,6}[ \t])|)`);
+
 /** Parts the lines of a raw block that hold code, raw Typst or LaTeX from the rest. */
-export function splitCode(source: string): { prose: Line[]; code: Line[] } {
+export function splitCode(source: string): { prose: ProseLine[]; code: Line[] } {
   const { lines, text, codeEnd, commentEnd, verbatimEnd } = constructs(source);
-  const prose: Line[] = [];
+  const prose: ProseLine[] = [];
   const code: Line[] = [];
+  /** The direction in each div that is open. */
+  const divs: (Direction | null)[] = [];
+  const read = (line: Line): ProseLine => {
+    const [, nesting, fence, attributes, heading] = PROSE_LINE.exec(line.text)!;
+    const container = divs.at(-1) ?? null;
+    if (fence && attributes) divs.push(explicitDirection(attributes) ?? container);
+    else if (fence) divs.pop();
+    return { ...line, container, fence: Boolean(fence), heading: Boolean(heading), marker: nesting!.length };
+  };
   for (let i = 0; i < lines.length; i += 1) {
     const comment = commentEnd(i);
     const written = /^ {0,3}<(?:pre|textarea)/i.test(text(i)) ? verbatimEnd(i) : -1;
     const end = Math.max(codeEnd(i), verbatimEnd(i));
     const last = Math.max(i, comment, end);
-    (comment === -1 && written === -1 && end !== -1 ? code : prose).push(...lines.slice(i, last + 1));
+    const run = lines.slice(i, last + 1);
+    if (comment === -1 && written === -1 && end !== -1) code.push(...run);
+    // What a comment holds opens no div.
+    else if (last > i) prose.push(...run.map((line) => ({ ...line, container: divs.at(-1) ?? null, fence: false, heading: false, marker: 0 })));
+    else prose.push(...run.map(read));
     i = last;
   }
   return { prose, code };

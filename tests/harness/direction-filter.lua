@@ -9,6 +9,7 @@ local make = {
   text = function(run) return pandoc.Str(run.text) end,
   citation = function() return pandoc.Cite({ pandoc.Str('Said') }, { pandoc.Citation('said1978', 'AuthorInText') }) end,
   code = function() return pandoc.Code('x') end,
+  note = function() return pandoc.Note({ pandoc.Para({ pandoc.Str('Smith') }) }) end,
   math = function() return pandoc.Math('InlineMath', 'x') end,
 }
 local file = assert(io.open(cases, 'r'))
