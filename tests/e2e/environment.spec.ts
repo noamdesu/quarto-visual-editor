@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { hold } from '../harness/window';
 
 // Mocked IPC: a tiny stand-in for the Rust side, installed before the app loads.
 async function start(page: Page, configured: string | null = null) {
@@ -41,6 +42,20 @@ for (const path of ['/בית/כלי עבודה/quarto', '/بيت/أدوات/quar
     await page.getByRole('button', { name: 'Clear' }).click();
     await expect(report.locator('[data-level=error]')).toHaveCount(0);
     await expect(page.getByRole('textbox')).toHaveValue('');
+  });
+
+  test(`a path typed while the one before is being saved stays: ${path}`, async ({ page }) => {
+    await start(page);
+    const input = page.getByRole('textbox');
+    await expect(page.locator('#report')).toContainText('Quarto 2.0.56');
+    await input.fill('/old');
+    const { held, release } = await hold(page, 'settings_set_quarto_path');
+    await input.press('Enter');
+    await held();
+    await input.fill(path);
+    await release();
+    await expect(page.locator('#report [data-level=error]')).toContainText('/old');
+    await expect(input).toHaveValue(path);
   });
 }
 
