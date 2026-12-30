@@ -9,9 +9,19 @@ use serde_json::{Value, json};
 use tauri::{Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
-/// The files the user chose in this session. The window can save only these.
+/// The files the user chose in this session. The window can save and read again only these.
 #[derive(Default)]
 struct SavablePaths(Mutex<HashSet<String>>);
+
+impl SavablePaths {
+    fn check(&self, path: &str) -> Result<(), String> {
+        if self.0.lock().unwrap().contains(path) {
+            Ok(())
+        } else {
+            Err(format!("{path}: this file was not opened here"))
+        }
+    }
+}
 
 // Commands are async so version probes never block the window.
 
@@ -37,13 +47,19 @@ async fn settings_set_quarto_path(
     )
 }
 
-/// The window never names a file to open: the user does, in the system's dialog.
+/// The window never names a new file: the user does, in the system's dialog. A `path` from
+/// the window is for reading a file again that was opened here.
 #[tauri::command]
 async fn document_open(
     window: WebviewWindow,
     context: State<'_, Context>,
     savable: State<'_, SavablePaths>,
+    path: Option<String>,
 ) -> Result<Value, String> {
+    if let Some(path) = path {
+        savable.check(&path)?;
+        return tools::call(&context, "document_open", &json!({ "path": path }));
+    }
     let Some(path) = choose(&window)? else {
         return Ok(Value::Null);
     };
@@ -63,9 +79,7 @@ async fn document_save(
     text: String,
     expected_hash: String,
 ) -> Result<Value, String> {
-    if !savable.0.lock().unwrap().contains(&path) {
-        return Err(format!("{path}: this file was not opened here"));
-    }
+    savable.check(&path)?;
     let args = json!({ "path": path, "text": text, "expectedHash": expected_hash });
     tools::call(&context, "document_save", &args)
 }

@@ -597,7 +597,7 @@ for (const { name, other, text } of [{ name: 'ראשון.qmd', other: 'שני.qm
     await press(page, 'KeyS', 's');
     await expect(page.locator('#message')).toHaveText('Saved');
     await expect(alert).toBeEmpty();
-    expect((await calls(page)).slice(1).map((c) => c.args.expectedHash)).toEqual(['one', 'one']);
+    expect((await calls(page)).filter(({ command }) => command === 'document_save').map((c) => c.args.expectedHash)).toEqual(['one', 'one']);
   });
 }
 

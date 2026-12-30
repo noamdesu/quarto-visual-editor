@@ -31,7 +31,7 @@
       "name": "document_open",
       "status": "available",
       "milestone": "M1",
-      "description": "Read a .qmd file: its exact text, including any byte order mark and line endings, plus the SHA-256 of its bytes and the texts of the _quarto.yml and _metadata.yml files it inherits settings from, outermost first (projectMetadata). In the editor window the path comes from the system's open dialog.",
+      "description": "Read a .qmd file: its exact text, including any byte order mark and line endings, plus the SHA-256 of its bytes and the texts of the _quarto.yml and _metadata.yml files it inherits settings from, outermost first (projectMetadata). In the editor window the path comes from the system's open dialog, or names a file already opened there, to read it again.",
       "inputSchema": {
         "type": "object",
         "properties": { "path": { "type": "string" } },
@@ -43,7 +43,7 @@
       "name": "document_save",
       "status": "available",
       "milestone": "M1",
-      "description": "Save a .qmd file atomically and return its new hash. Refuses if the file no longer matches expectedHash; null means the file must not exist yet. The editor window can save only files it opened.",
+      "description": "Save a .qmd file atomically and return its new hash. Refuses if the file no longer matches expectedHash, also when it changes during the save; null means the file must not exist yet. After a refusal, open the file again to see what changed. Its new hash then allows replacing exactly that version. The editor window can save only files it opened.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -1,12 +1,14 @@
 import { Editor } from '@tiptap/core';
 import { closeHistory, redo, undo } from '@tiptap/pm/history';
+import { comparison } from './comparison';
+import { ask } from './dialog';
 import { extensions, parse, serialize, type QmdDocument } from './editor/document';
 import { directions } from './editor/directions';
 import { editing } from './editor/editing';
 import { undoHistory } from './editor/history';
 import { rawBlocks } from './editor/raw';
 import { warnings } from './editor/warnings';
-import { openDocument, saveDocument } from './ipc';
+import { openDocument, readAgain, saveDocument, type OpenedDocument } from './ipc';
 import { pathText } from './path-text';
 
 interface Surfaces {
@@ -99,11 +101,8 @@ export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 
     if (now > before) ui.message.textContent = now === 1 ? '1 warning' : `${now} warnings`;
   }
 
-  const open = () => run(async () => {
-    // Asking what to do with the changes comes with #9. Until then they must not vanish.
-    if (isUnsaved()) throw 'Save your changes before opening another document';
-    const chosen = await openDocument();
-    if (!chosen) return '';
+  /** Puts a file in the window, in the place of the one before. Returns how many warnings it has. */
+  function show(chosen: OpenedDocument): number {
     const opened = parse(chosen.text);
     // The editor is built before the old one goes, so a failure leaves that one in place.
     const element = document.createElement('div');
@@ -119,21 +118,68 @@ export function mountWorkspace(ui: Surfaces): Record<'open' | 'save' | 'undo' | 
     ui.save.disabled = false;
     ui.onOpened();
     ui.warnings.querySelector('ul')!.replaceChildren(); // Their buttons lead into the document before this one.
-    const broken = showWarnings(file);
+    showUnsaved();
+    return showWarnings(file);
+  }
+
+  const open = () => run(async () => {
+    // Asking what to do with the changes comes with #9. Until then they must not vanish.
+    if (isUnsaved()) throw 'Save your changes before opening another document';
+    const chosen = await openDocument();
+    if (!chosen) return '';
+    const broken = show(chosen);
     return !broken ? 'Opened' : broken === 1 ? 'Opened with a warning' : `Opened with ${broken} warnings`;
   });
 
+  /** Writes the text as it is now. Typing may go on in the meantime. */
+  async function write(file: OpenFile, expectedHash: string): Promise<string> {
+    const saved = text(file);
+    file.hash = (await saveDocument(file.path, saved, expectedHash)).hash;
+    file.saved = saved;
+    showUnsaved();
+    return 'Saved';
+  }
+
+  /**
+   * After a refused save: if the file was changed outside the editor, asks which version to keep.
+   * An answer holds only for the version it was given about.
+   */
+  async function settle(file: OpenFile, refusal: unknown): Promise<string> {
+    // A file that can't be read can't be compared, and the refusal says what is wrong with it.
+    let disk = await readAgain(file.path).catch(() => undefined);
+    if (!disk || disk.hash === file.hash) throw refusal;
+    const choices = [{ id: 'keep', label: 'Keep mine' }, { id: 'load', label: 'Load the disk version' }, { id: 'cancel', label: 'Cancel' }];
+    for (let again = ''; ; again = ' again') {
+      let choice = disk.text === text(file) ? 'keep' : await ask(`This file was changed${again} outside the editor, so your version was not saved.`, [{ id: 'compare', label: 'Compare' }, ...choices]);
+      if (choice === 'compare') choice = await ask('Your version and the one on disk', choices, comparison(text(file), disk));
+      if (choice === 'keep') {
+        try {
+          return await write(file, disk.hash);
+        } catch (error) {
+          const now: OpenedDocument | undefined = await readAgain(file.path).catch(() => undefined);
+          if (!now || now.hash === disk.hash) throw error;
+          disk = now;
+        }
+      } else if (choice === 'load') {
+        const now = await readAgain(file.path);
+        if (now.hash === disk.hash) {
+          show(now);
+          // The focus was in the text that is gone.
+          ui.canvas.querySelector<HTMLElement>('.ProseMirror')!.focus();
+          return 'Loaded the disk version';
+        }
+        disk = now;
+      } else return 'Not saved';
+    }
+  }
+
   const save = () => run(async () => {
     if (!file) return '';
-    const saved = text(file);
     // Undo stops here, even when the typing goes straight on. A composition must not be disturbed.
     const { view } = file.editor;
     if (!view.composing) view.dispatch(closeHistory(view.state.tr));
-    file.hash = (await saveDocument(file.path, saved, file.hash)).hash;
-    file.saved = saved;
-    // Typing may have gone on while the file was written.
-    showUnsaved();
-    return 'Saved';
+    const refused = file;
+    return write(file, file.hash).catch((error) => settle(refused, error));
   });
 
   const travel = (command: typeof undo) => {

@@ -46,6 +46,8 @@ export interface OpenedDocument {
 
 /** Shows the system's open dialog. Null when the user cancels it. */
 export const openDocument = () => invoke<OpenedDocument | null>('document_open');
+/** Reads a file that was opened here again, as it is on disk now. */
+export const readAgain = (path: string) => invoke<OpenedDocument>('document_open', { path });
 /** Refuses unless the file on disk still has `expectedHash`. */
 export const saveDocument = (path: string, text: string, expectedHash: string) =>
   invoke<{ hash: string }>('document_save', { path, text, expectedHash });

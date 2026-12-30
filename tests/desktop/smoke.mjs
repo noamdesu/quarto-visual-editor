@@ -1,7 +1,7 @@
 // Starts the built app on real WebKitGTK through tauri-driver and checks the startup
 // screen, the settings round trip and persistence across a restart, then opens and saves
-// the whole corpus, types into five documents, undoes and redoes the typing, and
-// checks the direction of paragraphs and raw lines.
+// the whole corpus, types into five documents, undoes and redoes the typing,
+// checks the direction of paragraphs and raw lines, and changes open files from outside.
 // Needs WebKitWebDriver, and the programs in tools/toolchain.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -187,10 +187,70 @@ try {
       await until(`${lang}.qmd to save`, async () => (await text('#message')) === 'Saved');
       assert.equal(readFileSync(path, 'utf8'), source.replace('S ', ' '));
     }
+    // A file that another program changes is never overwritten without an answer about that very version.
+    for (const [name, word, typed, other] of [['סתירה.qmd', 'שלום', ' רב', 'אחרת'], ['تعارض.qmd', 'مرحبا', ' بكم', 'مختلفة']]) {
+      const path = join(home, name);
+      const source = `${word}\n\nסוף نهاية\n`;
+      const theirs = `${word}\r\n\r\n${other} [@smith2020] ${word}\r\n`;
+      writeFileSync(path, source);
+      writeFileSync(choice, path);
+      await ctrl('o');
+      await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')).startsWith('Opened'));
+      const edit = async () => {
+        await js(`const p = document.querySelector('p[data-kind]'); p.closest('.ProseMirror').focus(); getSelection().collapse(p.firstChild, arguments[0])`, word.length);
+        await type(typed);
+        await until('the unsaved mark', () => js('return !document.querySelector("#unsaved").hidden'));
+      };
+      const asked = (question) => until(question, async () => (await text('#question')).includes(question));
+      const answer = (label) => js('[...document.querySelectorAll("dialog button")].find((button) => button.textContent === arguments[0]).click()', label);
+      await edit();
+      writeFileSync(path, theirs);
+      await ctrl('s');
+      await asked('changed outside');
+      await answer('Compare');
+      await asked('Your version');
+      assert.deepEqual(await js(`return [...document.querySelectorAll('.comparison p[data-kind]')].map((p) => getComputedStyle(p).direction)`), Array(4).fill('rtl'));
+      assert.equal(await js(`return getComputedStyle(document.querySelector('.comparison bdi')).unicodeBidi`), 'isolate');
+      assert.equal(readFileSync(path, 'utf8'), theirs);
+      // Changed once more while the comparison is open.
+      writeFileSync(path, `${theirs}${other}`);
+      await answer('Keep mine');
+      await asked('changed again');
+      assert.equal(readFileSync(path, 'utf8'), `${theirs}${other}`);
+      await type('\ue00c');
+      await until('the choice to close', () => js('return !document.querySelector("dialog")'));
+      assert.equal(await text('.ProseMirror p'), word + typed);
+      await ctrl('s');
+      await asked('changed outside');
+      await answer('Keep mine');
+      await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
+      assert.equal(readFileSync(path, 'utf8'), source.replace(word, word + typed));
+      await edit();
+      writeFileSync(path, theirs);
+      await ctrl('s');
+      await asked('changed outside');
+      await answer('Load the disk version');
+      await until(`${name} to load`, async () => (await text('#message')) === 'Loaded the disk version');
+      await ctrl('s');
+      await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
+      assert.equal(readFileSync(path, 'utf8'), theirs);
+      // A deleted file doesn't come back by itself, and what was typed stays.
+      await edit();
+      rmSync(path);
+      await ctrl('s');
+      await until('the refusal', async () => (await text('#error')).includes('no longer exists'));
+      assert.throws(() => statSync(path));
+      writeFileSync(path, theirs.replace(word, word + typed));
+      await ctrl('s');
+      await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
+    }
     const untouched = join(home, 'אחר.qmd');
     writeFileSync(untouched, 'שלום');
     assert.match(await save(untouched), /not opened here/);
     assert.equal(readFileSync(untouched, 'utf8'), 'שלום');
+    await js(`window.read = undefined; window.__TAURI_INTERNALS__.invoke("document_open", { path: arguments[0] })
+      .then(() => { window.read = "read" }, (e) => { window.read = String(e) })`, untouched);
+    assert.match(await until('an answer', () => js('return window.read')), /not opened here/);
     // The dialog plugin is for the Rust side only.
     await js('window.denied = undefined; window.__TAURI_INTERNALS__.invoke("plugin:dialog|open", { options: {} }).then(() => { window.denied = "no" }, () => { window.denied = "yes" })');
     assert.equal(await until('the refusal', () => js('return window.denied')), 'yes');
