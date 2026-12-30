@@ -237,6 +237,7 @@ try {
       writeFileSync(path, theirs);
       await ctrl('s');
       await asked('changed outside');
+      assert.equal(await js('return getComputedStyle(document.querySelector("dialog"), "::backdrop").backgroundColor'), 'rgba(0, 0, 0, 0.4)');
       await answer('Compare');
       await asked('Your version');
       assert.deepEqual(await js(`return [...document.querySelectorAll('.comparison p[data-kind]')].map((p) => getComputedStyle(p).direction)`), Array(4).fill('rtl'));

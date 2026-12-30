@@ -147,7 +147,7 @@ dialog {
 }
 dialog.wide { inline-size: 72rem; max-inline-size: calc(100vw - var(--space-8)); }
 dialog[open] { display: flex; flex-direction: column; gap: var(--space-4); }
-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+dialog::backdrop { background: var(--color-backdrop); }
 #question { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 

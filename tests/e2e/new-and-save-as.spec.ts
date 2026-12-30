@@ -114,7 +114,9 @@ for (const { language, label, name, word, n, s } of cases) {
     for (const decline of [() => page.keyboard.press('Escape'), () => dialog(page).getByRole('button', { name: 'Cancel' }).click()]) {
       await button(page, 'Save As…').click();
       await expect(dialog(page)).toBeVisible();
-      await expect(dialog(page)).toContainText(name);
+      await expect(dialog(page)).toHaveAccessibleName(`${name} already exists. Replace it?`);
+      // Isolated by markup, not by invisible characters.
+      await expect(dialog(page).locator('bdi.code')).toHaveText(name);
       await expect(dialog(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
       // Nothing behind the question can be changed or saved.
       for (const code of ['KeyS', 'KeyZ', 'KeyN']) await press(page, code, 'x');

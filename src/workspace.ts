@@ -311,7 +311,7 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     if (isCurrent) return writeBack(target, path);
     // The system's dialog asks about the name that was typed, but knows nothing of the one with .qmd added.
     if (hash !== null && renamed) {
-      const answer = await ask(`\u2066${nameOf(path)}\u2069 already exists. Replace it?`, [CANCEL, { id: 'replace', label: 'Replace' }]);
+      const answer = await ask([pathText(nameOf(path)), ' already exists. Replace it?'], [CANCEL, { id: 'replace', label: 'Replace' }]);
       return answer === 'replace' ? write(target, path, hash, true) : '';
     }
     return write(target, path, hash);

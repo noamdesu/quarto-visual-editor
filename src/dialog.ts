@@ -1,9 +1,10 @@
 /**
  * Asks a question over the window and resolves to the id of the choice taken. Escape resolves to
  * undefined, which means "do nothing". The focus goes to the first choice, or into `content`
- * if there is any. Afterwards it is back where it was, and so is the caret.
+ * if there is any. Afterwards it is back where it was, and so is the caret. A name in the question comes
+ * as an element that isolates it.
  */
-export function ask(question: string, choices: { id: string; label: string }[], content?: HTMLElement): Promise<string | undefined> {
+export function ask(question: string | (string | HTMLElement)[], choices: { id: string; label: string }[], content?: HTMLElement): Promise<string | undefined> {
   const before = document.activeElement;
   const selection = getSelection()!;
   const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
@@ -11,7 +12,7 @@ export function ask(question: string, choices: { id: string; label: string }[], 
   dialog.setAttribute('aria-labelledby', 'question');
   const heading = document.createElement('p');
   heading.id = 'question';
-  heading.textContent = question;
+  heading.append(...[question].flat());
   const buttons = document.createElement('div');
   buttons.className = 'choices';
   if (content) {

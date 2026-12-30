@@ -82,6 +82,7 @@ Light is the default theme. Dark applies when the root element has `data-theme="
 | `themes.*.color.bgHover` | `--color-bg-hover` | `#ECEAE3` | `#2F2F2B` |
 | `themes.*.color.bgActive` | `--color-bg-active` | `#E4E1D8` | `#383732` |
 | `themes.*.color.bgCode` | `--color-bg-code` | `#F4F3EE` | `#242420` |
+| `themes.*.color.backdrop` | `--color-backdrop` | `rgba(0, 0, 0, 0.4)` | `rgba(0, 0, 0, 0.4)` |
 | `themes.*.color.borderSubtle` | `--color-border-subtle` | `#E7E5DE` | `#2C2C28` |
 | `themes.*.color.borderDefault` | `--color-border-default` | `#D8D5CC` | `#3A3934` |
 | `themes.*.color.borderStrong` | `--color-border-strong` | `#BCB8AC` | `#525049` |
@@ -292,6 +293,7 @@ Paste this block into the root stylesheet (for example `src/styles/tokens.css`).
   --color-bg-hover: #ECEAE3;
   --color-bg-active: #E4E1D8;
   --color-bg-code: #F4F3EE;
+  --color-backdrop: rgba(0, 0, 0, 0.4);
   --color-border-subtle: #E7E5DE;
   --color-border-default: #D8D5CC;
   --color-border-strong: #BCB8AC;
@@ -341,6 +343,7 @@ Paste this block into the root stylesheet (for example `src/styles/tokens.css`).
   --color-bg-hover: #2F2F2B;
   --color-bg-active: #383732;
   --color-bg-code: #242420;
+  --color-backdrop: rgba(0, 0, 0, 0.4);
   --color-border-subtle: #2C2C28;
   --color-border-default: #3A3934;
   --color-border-strong: #525049;
@@ -391,6 +394,7 @@ Paste this block into the root stylesheet (for example `src/styles/tokens.css`).
     --color-bg-hover: #2F2F2B;
     --color-bg-active: #383732;
     --color-bg-code: #242420;
+    --color-backdrop: rgba(0, 0, 0, 0.4);
     --color-border-subtle: #2C2C28;
     --color-border-default: #3A3934;
     --color-border-strong: #525049;
