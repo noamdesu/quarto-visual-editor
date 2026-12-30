@@ -127,8 +127,18 @@ fn saving_refuses_a_file_that_no_longer_matches() {
         assert!(error.contains("changed"), "{error}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "שונה مختلف");
 
+        // This version can't be opened for a comparison, so the refusal has to say why.
+        std::fs::write(&path, b"caf\xe9").unwrap();
+        let error = save(&path, &json!("mine"), &hash).unwrap_err();
+        assert!(
+            error.contains("changed") && error.contains("UTF-8"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"caf\xe9");
+
         std::fs::remove_file(&path).unwrap();
-        save(&path, &json!("mine"), &hash).unwrap_err();
+        let error = save(&path, &json!("mine"), &hash).unwrap_err();
+        assert!(error.contains("no longer exists"), "{error}");
         assert!(!path.exists(), "a deleted file must not come back silently");
     }
 }

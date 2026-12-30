@@ -58,18 +58,23 @@ fn project_metadata(path: &Path) -> Vec<String> {
 /// Replaces the document atomically and returns the new hash. Refuses unless what is on
 /// disk still has the hash `expected`; `None` means there must be no file there yet.
 pub fn save(path: &Path, text: &str, expected: Option<&str>) -> io::Result<String> {
-    files::replace(path, text.as_bytes(), || {
-        let current = match read(path) {
-            Ok(bytes) => Some(hash(&bytes)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
+    files::replace(path, text.as_bytes(), |path| {
+        let refuse = |why: &str| Err(io::Error::other(format!("not saved, because {why}")));
+        let bytes = match read(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return match expected {
+                    None => Ok(()),
+                    Some(_) => refuse("this file no longer exists"),
+                };
+            }
+            read => read?,
         };
-        if current.as_deref() == expected {
+        if expected == Some(&hash(&bytes)) {
             Ok(())
+        } else if std::str::from_utf8(&bytes).is_ok() {
+            refuse("this file was changed outside the editor")
         } else {
-            Err(io::Error::other(
-                "not saved, because this file was changed outside the editor",
-            ))
+            refuse("this file was changed outside the editor and is not UTF-8 text any more")
         }
     })?;
     Ok(hash(text.as_bytes()))

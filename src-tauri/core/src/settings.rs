@@ -32,6 +32,6 @@ impl Settings {
         std::fs::create_dir_all(dir)?;
         let mut bytes = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
         bytes.push(b'\n');
-        files::replace(file, &bytes, || Ok(()))
+        files::replace(file, &bytes, |_| Ok(()))
     }
 }
