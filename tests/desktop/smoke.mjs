@@ -108,7 +108,7 @@ try {
         const before = statSync(path).ino;
         writeFileSync(choice, path);
         await ctrl('o');
-        await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')) === 'Opened');
+        await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')).startsWith('Opened'));
         await ctrl('s');
         await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
         assert.notEqual(statSync(path).ino, before, `${name} was not written`);
@@ -116,17 +116,20 @@ try {
       }
       assert.equal(readdirSync(documents).length, readdirSync('fixtures/corpus').length, 'a temporary file was left behind');
     }
-    // Real typing: one word in the first paragraph changes one line on disk.
-    for (const [name, word, typed] of [['fidelity-he.qmd', 'הראשונה', ' מאוד'], ['fidelity-ar.qmd', 'الأولى', ' جدا'], ['crlf-ar.qmd', 'واحدة', ' فقط']]) {
+    // Real typing: one word in the first paragraph, or in a raw block, changes one line on disk.
+    for (const [name, word, typed, block = 'p[data-kind]'] of [
+      ['fidelity-he.qmd', 'הראשונה', ' מאוד'], ['fidelity-ar.qmd', 'الأولى', ' جدا'], ['crlf-ar.qmd', 'واحدة', ' فقط'],
+      ['fidelity-he.qmd', 'second', ' *פריט*', 'pre[data-kind=source]'], ['fidelity-ar.qmd', 'second', ' *بند*', 'pre[data-kind=source]'],
+    ]) {
       const path = join(home, 'edited ערוך', name);
       mkdirSync(join(home, 'edited ערוך'), { recursive: true });
       cpSync(join('fixtures/corpus', name), path);
       const original = readFileSync(path, 'utf8');
       writeFileSync(choice, path);
       await ctrl('o');
-      await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')) === 'Opened');
-      await js(`const p = document.querySelector('p[data-kind]'); p.closest('.ProseMirror').focus();
-        const node = p.firstChild; getSelection().collapse(node, node.data.indexOf(arguments[0]) + arguments[0].length)`, word);
+      await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')).startsWith('Opened'));
+      await js(`const p = document.querySelector(arguments[1]); p.closest('.ProseMirror').focus();
+        const node = p.firstChild; getSelection().collapse(node, node.data.indexOf(arguments[0]) + arguments[0].length)`, word, block);
       await type(typed);
       await until('the unsaved mark', () => js('return !document.querySelector("#unsaved").hidden'));
       await ctrl('s');

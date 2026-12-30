@@ -1,12 +1,18 @@
 /** Finds the blocks of a document by their first and last lines. */
 
-/** `source` is everything shown as it is written, because the editor doesn't edit it visually yet. */
+/** All but `paragraph` are raw blocks: shown and edited as they are written. `source` is anything not edited visually yet. */
 export type BlockKind = 'metadata' | 'code' | 'paragraph' | 'source';
 
 /** Offsets into the whole text. The line ending after a block isn't part of it. */
-export interface Block { kind: BlockKind; from: number; to: number }
+export interface Block { kind: BlockKind; from: number; to: number; unclosed?: Unclosed }
 
-interface Line { text: string; from: number; to: number }
+/** What was opened and never closed, so that the block runs on or was read as something else. */
+export type Unclosed = 'metadata' | 'code' | 'div';
+
+/** What a raw block shows for its source: every line ending as `\n`. Saving puts the original ones back. */
+export const shownSource = (source: string): string => source.replace(/\r\n?/g, '\n');
+
+export interface Line { text: string; from: number; to: number }
 
 function splitLines(source: string): Line[] {
   const lines: Line[] = [];
@@ -48,8 +54,13 @@ export const opensBlock = (line: string, first: boolean): boolean =>
   (first ? NOT_PARAGRAPH : INTERRUPTS).test(line) || CODE_OPEN.test(line) || DIV_OPEN.test(line)
   || RULED.test(line) || DEFINITION.test(line);
 
-/** Finds the blocks in order. Whatever lies between two of them is blank. */
-export function scan(source: string): Block[] {
+/** A line that shows an opening `---` was meant for front matter. Quarto 2 reads other text there as a rule and a paragraph. */
+const YAML_KEY = /^[^\s:#][^\s:]*:(?:[ \t]|$)/;
+/** A first line that makes the indented lines after it its own: a list item or a footnote. */
+const ITEM = new RegExp(String.raw`^(?:${LIST_MARKER}(?:[ \t]|$)|\[\^[^\]]+\]:)`);
+
+/** Finds where the construct that opens on a line ends. */
+function constructs(source: string) {
   const lines = splitLines(source);
   const text = (i: number) => lines[i]!.text;
   const blank = (i: number) => i >= lines.length || BLANK.test(text(i));
@@ -57,6 +68,31 @@ export function scan(source: string): Block[] {
     for (let i = from; i < lines.length; i += 1) if (test(text(i))) return i;
     return -1;
   };
+
+  /** What was last found to have no end. */
+  const found: { unclosed?: Unclosed | undefined } = {};
+
+  /** The last line of the list item or footnote that holds line `i`, or -1. */
+  function itemEnd(i: number): number {
+    let start = i;
+    while (start > 0 && !ITEM.test(text(start)) && (/^[ \t]/.test(text(start)) || blank(start) || !blank(start - 1))) start -= 1;
+    if (!ITEM.test(text(start))) return -1;
+    let end = i;
+    for (let at = i + 1; at < lines.length; at += 1) {
+      if (blank(at)) continue;
+      if (blank(at - 1) && !/^[ \t]/.test(text(at))) break;
+      end = at;
+    }
+    return end;
+  }
+
+  /** Where a construct with no closing fence ends: with the item it is in, or else with the file. */
+  function openEnd(i: number, what: Unclosed): number {
+    const item = itemEnd(i);
+    if (item !== -1) return item;
+    found.unclosed ??= what;
+    return lines.length - 1;
+  }
 
   // Each of these returns the last line of the construct that opens on line `i`, or -1.
 
@@ -66,8 +102,8 @@ export function scan(source: string): Block[] {
     const nested = !/^ {0,3}$/.test(prefix);
     const close = new RegExp(`^${nested ? '[ \\t>]*' : ' {0,3}'}${fence[0]}{${fence.length},}[ \\t]*$`);
     const end = find(i + 1, (line) => close.test(line));
-    // Inside a list, a fence with no end is too doubtful to claim the rest of the file.
-    return end === -1 && prefix === '' ? lines.length - 1 : end;
+    // Inside a quote, a fence with no end is too doubtful to claim the rest of the file.
+    return end !== -1 || prefix.includes('>') ? end : openEnd(i, 'code');
   }
 
   /** A comment may open anywhere in a line. This is only for one that runs past its own line. */
@@ -86,7 +122,7 @@ export function scan(source: string): Block[] {
       else if (DIV_CLOSE.test(text(at)) && (depth -= 1) === 0) return at;
       if (skip !== -1) at = skip;
     }
-    return lines.length - 1;
+    return openEnd(i, 'div');
   }
 
   function verbatimEnd(i: number): number {
@@ -113,6 +149,8 @@ export function scan(source: string): Block[] {
     if (i === 0 && /^---[ \t]*$/.test(text(0)) && !blank(1)) {
       const end = find(1, (line) => /^(?:---|\.\.\.)[ \t]*$/.test(line));
       if (end !== -1) return ['metadata', end];
+      const key = find(1, (line) => !line.startsWith('#'));
+      if (key !== -1 && YAML_KEY.test(text(key))) found.unclosed = 'metadata';
     }
     const code = codeEnd(i);
     if (code !== -1) return [/^[`~]/.test(text(i)) ? 'code' : 'source', code];
@@ -120,14 +158,22 @@ export function scan(source: string): Block[] {
     return end === -1 ? undefined : ['source', end];
   }
 
+  return { lines, text, blank, codeEnd, commentEnd, verbatimEnd, delimited, found };
+}
+
+/** Finds the blocks in order. Whatever lies between two of them is blank. */
+export function scan(source: string): Block[] {
+  const { lines, text, blank, codeEnd, commentEnd, delimited, found: state } = constructs(source);
   const blocks: Block[] = [];
-  const add = (kind: BlockKind, first: number, last: number) =>
-    blocks.push({ kind, from: lines[first]!.from, to: lines[last]!.to });
+  const add = (kind: BlockKind, first: number, last: number, unclosed?: Unclosed) =>
+    blocks.push({ kind, from: lines[first]!.from, to: lines[last]!.to, ...(unclosed && { unclosed }) });
   for (let i = 0; i < lines.length; i += 1) {
     if (blank(i)) continue;
+    state.unclosed = undefined;
     const found = delimited(i);
+    const { unclosed } = state;
     if (found) {
-      add(found[0], i, found[1]);
+      add(found[0], i, found[1], unclosed);
       i = found[1];
       continue;
     }
@@ -144,7 +190,23 @@ export function scan(source: string): Block[] {
     }
     const run = lines.slice(first, i + 1).map((line) => line.text);
     const plain = !commented && !run.some((line, at) => opensBlock(line, at === 0));
-    add(plain ? 'paragraph' : 'source', first, i);
+    add(plain ? 'paragraph' : 'source', first, i, unclosed);
   }
   return blocks;
+}
+
+/** Parts the lines of a raw block that hold code, raw Typst or LaTeX from the rest. */
+export function splitCode(source: string): { prose: Line[]; code: Line[] } {
+  const { lines, text, codeEnd, commentEnd, verbatimEnd } = constructs(source);
+  const prose: Line[] = [];
+  const code: Line[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const comment = commentEnd(i);
+    const written = /^ {0,3}<(?:pre|textarea)/i.test(text(i)) ? verbatimEnd(i) : -1;
+    const end = Math.max(codeEnd(i), verbatimEnd(i));
+    const last = Math.max(i, comment, end);
+    (comment === -1 && written === -1 && end !== -1 ? code : prose).push(...lines.slice(i, last + 1));
+    i = last;
+  }
+  return { prose, code };
 }

@@ -18,6 +18,7 @@ app.innerHTML = `
     <details id="environment" open></details>
     <section id="canvas" aria-label="Document" hidden></section>
   </main>
+  <section id="warnings" aria-label="Warnings" hidden><ul></ul></section>
   <footer id="message" role="status"></footer>`;
 
 const find = <T extends HTMLElement>(id: string) => app.querySelector<T>(`#${id}`)!;
@@ -31,6 +32,7 @@ const workspace = mountWorkspace({
   error: find('error'),
   save: find<HTMLButtonElement>('save'),
   unsaved: find('unsaved'),
+  warnings: find('warnings'),
   onOpened: () => (environment.open = false),
 });
 find('open').addEventListener('click', workspace.open);

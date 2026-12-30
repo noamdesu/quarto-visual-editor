@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { parse, serialize } from '../../src/editor/document';
 import { readInline } from '../../src/editor/inline';
+import { warnings } from '../../src/editor/warnings';
+import { edited } from '../harness/edit';
 
 const folder = 'fixtures/corpus/';
 const corpus = readdirSync(folder).map((name) => {
@@ -44,7 +46,7 @@ describe('the corpus', () => {
       expect(from).toBeGreaterThanOrEqual(at);
       const source = text.slice(from, to);
       if (kind === 'paragraph') expect(readInline(source).map((part) => part.source).join('')).toBe(source);
-      else expect(root.child(i).attrs).toEqual({ kind, text: source });
+      else expect([root.child(i).attrs.kind, root.child(i).textContent]).toEqual([kind, source.replace(/\r\n?/g, '\n')]);
       rest += text.slice(at, from);
       at = to;
     });
@@ -140,6 +142,62 @@ describe('blocks', () => {
 
   test.each(['C# and snake_case', '2024 — שלום', '2024 — مرحبا', '-5 degrees', '#hashtag', '*נטוי* start', '[@smith2020] אומר', '@said1978 يقول', '$x$ is', '[text](url) x', '3.5 grams'])(
     'is a paragraph: %j', (text) => expect(blocks(text)).toEqual([['paragraph', text]]));
+});
+
+describe('warnings', () => {
+  const shownWarnings = (text: string) => warnings(parse(text).root).map(({ message }) => message);
+  const DIV = 'This ::: block is never closed, so everything after it belongs to it';
+  const CODE = 'This code block is never closed, so everything after it belongs to it';
+  const DOTS = 'The front matter ends with ... but Quarto 2 accepts only a line of ---';
+  const OPEN = 'The front matter is never closed. End it with a line of ---';
+
+  test.each<[string, string[]]>([
+    ['א\n\n::: {.note}\nלא נסגר\n\nend', [DIV]],
+    ['::: {.a}\n\n::: {.b}\nلم يغلق\n:::\n', [DIV]],
+    ['نص\n\n```{r}\nx\n\nend', [CODE]],
+    ['::: {.a}\n```\n:::\n\nשלום', [CODE]],
+    ['---\ntitle: "לא\n\nBody', [OPEN]],
+    ['\ufeff---\r\n# تعليق\r\ntitle: x\r\n\r\nنص', [OPEN]],
+    ['---\nכותרת: א\n\nגוף', [OPEN]],
+    // A fence set in by up to three spaces is one like any other, but in a list item it ends with the item.
+    ['  ```r\nא\n\nסוף', [CODE]], ['نص\n\n  ::: {.x}\nب\n\nنهاية', [DIV]],
+    ['- א\n\n  ::: {.x}\n  ב\n\nסוף', []], ['- أ\n  ::: {.x}\n  ب\n\nنهاية', []], ['1. أ\n\n   ```r\n   x\n\nنهاية', []],
+    ['---\nא: ב\n...\n\nגוף', [DOTS]], ['---\nlang: ar\n...\n', [DOTS]],
+    ['---\n# כותרת\n\nא', []], ['---\n# عنوان\n\nنص', []],
+    // Quarto 2 takes no part of these for front matter.
+    ['---\nשלום\n', []], ['---\n\nمرحبا: x\n', []], ['א\n\n---\ntitle: x\n', []],
+    // Quarto 2 accepts all of these.
+    ['---\na: 1\na: 2\n---\n', []], ['---\nx: !expr y\nתגית: "ערך"\n---\n', []], ['---\na: &x أ\nb: *x\n---\n', []], ['---\nטקסט\n---\n', []],
+    [':::: {.a}\n::: b\nא\n:::\n::::\n\n```\n:::\n```', []],
+  ])('%j', (text, messages) => expect(shownWarnings(text)).toEqual(messages));
+
+  test.each([
+    ['---\ntitle: "לא נסגר\n---\n', 2], ['---\nlang: ar\ntitle: أ: ب\n---\n', 3], ['---\nlang: he\na: [1\n---\n', 3],
+    ['---\nlang: ar\na:\n\t- x\n---\n', 4], ['---\na: @x\n---\n', 2], ['---\nlang: ar\nب: *x\n---\n', 3],
+  ])('front matter that is not valid YAML names the line: %j', (text, line) => {
+    expect(shownWarnings(text)).toEqual([expect.stringMatching(new RegExp(`^The front matter is not valid YAML, near line ${line}: \\S`))]);
+  });
+
+  test.each(corpus)('only the broken documents of the corpus have any: $name', ({ name, text }) => {
+    expect(shownWarnings(text)).toHaveLength(name.startsWith('unclosed-') || /^\.\.\.$/m.test(text) ? 1 : 0);
+  });
+
+  test.each([
+    ['::: {.a}\nשלום\n', 'שלום', 'שלום\n:::'], ['---\ntitle: "أ\n---\n', '"أ', '"أ"'], ['---\ntitle: ב\n\nגוף', 'ב', 'ב\n---'],
+  ])('one goes when the block is repaired: %j', (text, from, to) => {
+    const repaired = edited(text, ({ raw }) => raw(from, to));
+    expect([shownWarnings(text).length, shownWarnings(repaired).length]).toEqual([1, 0]);
+  });
+});
+
+test.each([['- א\n\n  ::: {.x}\n  ב', 'סוף'], ['- أ\n\n  ```r\n  x', 'نهاية']])('what follows a list item with an unclosed fence is a paragraph: %j', (item, end) => {
+  expect(blocks(`${item}\n\n${end}`).at(-1)).toEqual(['paragraph', end]);
+});
+
+test.each(['א', 'أ'])('a warning appears when a block comes to stand first in the file: %s', (letter) => {
+  const opened = parse(`${letter}\n\n---\ntitle: "x\n---\n`);
+  expect(warnings(opened.root)).toEqual([]);
+  expect(warnings(opened.root.cut(opened.root.child(0).nodeSize))).toHaveLength(1);
 });
 
 /** A paragraph as the editor shows it, with its protected constructs in guillemets. */

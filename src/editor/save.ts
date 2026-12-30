@@ -4,7 +4,7 @@
  */
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { align } from './align';
-import type { Block } from './blocks';
+import { shownSource, type Block } from './blocks';
 import type { QmdDocument } from './document';
 import { isBlank, isLineEnd, paragraphSource, type Piece } from './escape';
 import { pieces, readInline, type Part } from './inline';
@@ -75,7 +75,7 @@ export function serialize({ source, blocks, root }: QmdDocument): string {
   let at = start; // Everything before this is in `saved`.
   let next = 0; // The next original paragraph.
   let child = 0;
-  // The other blocks can't be edited, so they divide both documents into the same stretches of paragraphs.
+  // Raw blocks are edited but never added or removed, so they divide both documents into the same stretches of paragraphs.
   for (let i = 0; i <= blocks.length; i += 1) {
     const block = blocks[i];
     if (block?.kind === 'paragraph') continue;
@@ -89,15 +89,36 @@ export function serialize({ source, blocks, root }: QmdDocument): string {
     const to = block ? block.from : source.length;
     saved += stretch(source, old, now, findMoved, { from: at, to, after: at > start, before: block !== undefined });
     if (block) {
-      if (root.maybeChild(child)?.attrs.text !== source.slice(block.from, block.to)) {
-        throw new Error('not saved, because a part that can’t be edited is missing or changed');
-      }
+      const raw = root.maybeChild(child);
+      if (!raw || raw.type.name !== 'source') throw new Error('not saved, because a raw block is missing');
       child += 1;
-      saved += source.slice(block.from, block.to);
+      saved += rawSource(source, block, raw.textContent);
       at = block.to;
     }
   }
   return saved;
+}
+
+/** A raw block is written exactly as it was typed. What it keeps of the original has its own line endings and bidi controls. */
+function rawSource(source: string, { from, to }: Block, text: string): string {
+  const original = source.slice(from, to);
+  if (text === shownSource(original)) return original;
+  const before = pieces(original);
+  const after = pieces(shownSource(text));
+  let ending = endingNear(source, from);
+  let written = '';
+  const kept = align(before.map(shownSource), after);
+  // A control whose line moved is written where it went. The block never gets more of them than it had.
+  const matched = new Set(kept);
+  const moved = before.filter((piece, index) => !matched.has(index) && piece.search(BIDI_CONTROLS) !== -1);
+  kept.forEach((index, i) => {
+    const piece = after[i]!;
+    if (piece === '\n') written += ending = before[index] ?? ending;
+    else if (index !== -1) written += before[index]!;
+    else if (moved.includes(piece)) written += moved.splice(moved.indexOf(piece), 1)[0]!;
+    else written += piece.replace(BIDI_CONTROLS, '');
+  });
+  return written;
 }
 
 /** The original of a paragraph that now stands somewhere else. */

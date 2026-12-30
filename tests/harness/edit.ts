@@ -5,6 +5,8 @@ import { parse, serialize } from '../../src/editor/document';
 export interface Hands {
   /** Puts `text` in place of the first `found`, as typing over a selection does. */
   type: (found: string, text: string) => void;
+  /** The same inside a raw block. `type` looks only in paragraphs. */
+  raw: (found: string, text: string) => void;
   /** Presses Enter just before the first `found`. */
   split: (found: string) => void;
   /** Joins the paragraph that starts with `start` to the one before it, as Backspace does. */
@@ -22,20 +24,21 @@ export function edited(source: string, edit: (hands: Hands) => void): string {
   const opened = parse(source);
   const tr = new Transform(opened.root);
   const { schema } = opened.root.type;
-  const find = (found: string) => {
+  const find = (found: string, block = 'paragraph') => {
     let at = -1;
-    tr.doc.descendants((node, pos) => {
-      if (at === -1 && node.isText && node.text!.includes(found)) at = pos + node.text!.indexOf(found);
+    tr.doc.descendants((node, pos, parent) => {
+      if (at === -1 && node.isText && parent!.type.name === block && node.text!.includes(found)) at = pos + node.text!.indexOf(found);
     });
-    if (at === -1) throw new Error(`not in an editable paragraph: ${found}`);
+    if (at === -1) throw new Error(`not in a ${block}: ${found}`);
     return at;
   };
+  const replace = (at: number, found: string, text: string) => {
+    if (text) tr.replaceWith(at, at + found.length, schema.text(text));
+    else tr.delete(at, at + found.length);
+  };
   edit({
-    type: (found, text) => {
-      const at = find(found);
-      if (text) tr.replaceWith(at, at + found.length, schema.text(text));
-      else tr.delete(at, at + found.length);
-    },
+    type: (found, text) => replace(find(found), found, text),
+    raw: (found, text) => replace(find(found, 'source'), found, text),
     split: (found) => tr.split(find(found)),
     join: (start) => tr.join(find(start) - 1),
     drop: (start) => {
