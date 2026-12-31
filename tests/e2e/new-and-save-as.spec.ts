@@ -28,8 +28,8 @@ for (const { language, label, name, word, n, s } of cases) {
     await expect(unsaved(page)).toBeHidden();
     await expect(canvas(page).locator('.ProseMirror')).toBeFocused();
     await page.keyboard.type(word);
-    await expect(canvas(page).locator('p')).toHaveText(word);
-    await expect(canvas(page).locator('p')).toHaveCSS('direction', 'rtl');
+    await expect(canvas(page).locator('p[data-kind=paragraph]')).toHaveText(word);
+    await expect(canvas(page).locator('p[data-kind=paragraph]')).toHaveCSS('direction', 'rtl');
 
     // Cancelled: nothing is written and nothing changes.
     await press(page, 'KeyS', s);
@@ -156,7 +156,7 @@ for (const { language, label, name, word, n, s } of cases) {
     await caret(page, '2024');
     await page.keyboard.type('x');
     await page.keyboard.press('Backspace');
-    const number = canvas(page).locator('p').first();
+    const number = canvas(page).locator('p[data-kind=paragraph]').first();
     await expect(number).toHaveCSS('direction', 'ltr');
 
     // Declining changes nothing, either way.
@@ -184,7 +184,7 @@ for (const { language, label, name, word, n, s } of cases) {
     await caret(page, '2024');
     await page.keyboard.press('Control+A');
     await page.keyboard.press('Backspace');
-    await expect(canvas(page).locator('pre')).toHaveCount(1);
+    await expect(canvas(page).locator('[data-raw]')).toHaveCount(1);
   });
 
   test(`with broken front matter the language is unavailable, says why, and comes back: ${label}`, async ({ page }) => {

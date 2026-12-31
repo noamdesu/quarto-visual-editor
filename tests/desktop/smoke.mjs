@@ -134,9 +134,9 @@ try {
       assert.equal(readdirSync(documents).length, readdirSync('fixtures/corpus').length, 'a temporary file was left behind');
     }
     // Real typing: one word in the first paragraph, or in a raw block, changes one line on disk.
-    for (const [name, word, typed, block = 'p[data-kind]'] of [
+    for (const [name, word, typed, block = 'p[data-kind=paragraph]'] of [
       ['fidelity-he.qmd', 'הראשונה', ' מאוד'], ['fidelity-ar.qmd', 'الأولى', ' جدا'], ['crlf-ar.qmd', 'واحدة', ' فقط'],
-      ['fidelity-he.qmd', 'second', ' *פריט*', 'pre[data-kind=source]'], ['fidelity-ar.qmd', 'second', ' *بند*', 'pre[data-kind=source]'],
+      ['fidelity-he.qmd', 'second', ' *פריט*', '[data-raw][data-kind=source]'], ['fidelity-ar.qmd', 'second', ' *بند*', '[data-raw][data-kind=source]'],
     ]) {
       const path = join(home, 'edited ערוך', name);
       mkdirSync(join(home, 'edited ערוך'), { recursive: true });
@@ -179,12 +179,12 @@ try {
       writeFileSync(choice, path);
       await ctrl('o');
       await until(`${lang}.qmd to open`, async () => (await text('#document-name')) === `${lang}.qmd` && (await text('#message')).startsWith('Opened'));
-      const look = () => js(`return [...document.querySelectorAll('p[data-kind]')].map((p) => [getComputedStyle(p).direction, p.dataset.script,
+      const look = () => js(`return [...document.querySelectorAll('p[data-kind=paragraph]')].map((p) => [getComputedStyle(p).direction, p.dataset.script,
         (parseFloat(getComputedStyle(p).lineHeight) / parseFloat(getComputedStyle(p).fontSize)).toFixed(2)])`);
       const own = ['rtl', script, height.toFixed(2)];
       assert.deepEqual(await look(), [['ltr', 'la', '1.65'], own, own]);
       // Which side of its block the first letter of a raw line is on.
-      const side = (word, block) => js(`const pre = document.querySelectorAll('pre[data-kind=source]')[arguments[1]];
+      const side = (word, block) => js(`const pre = document.querySelectorAll('[data-raw][data-kind=source]')[arguments[1]];
         const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) {
           const at = walker.currentNode.data.indexOf(arguments[0]);
@@ -196,7 +196,7 @@ try {
           return box.x + box.width / 2 < whole.x + whole.width / 2 ? 'left' : 'right';
         }`, word, block);
       assert.deepEqual([await side(':::', 0), await side('Smith', 0), await side('12', 0), await side('S', 1)], ['left', 'right', 'right', 'left'], `raw lines in ${lang}`);
-      await js(`const p = document.querySelector('p[data-kind]'); p.closest('.ProseMirror').focus(); getSelection().collapse(p.firstChild, p.firstChild.data.indexOf('S') + 1)`);
+      await js(`const p = document.querySelector('p[data-kind=paragraph]'); p.closest('.ProseMirror').focus(); getSelection().collapse(p.firstChild, p.firstChild.data.indexOf('S') + 1)`);
       await type('\ue003');
       await until('the direction to follow the text', async () => (await look())[0].join() === own.join());
       await ctrl('s');
@@ -227,7 +227,7 @@ try {
       await ctrl('o');
       await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')).startsWith('Opened'));
       const edit = async () => {
-        await js(`const p = document.querySelector('p[data-kind]'); p.closest('.ProseMirror').focus(); getSelection().collapse(p.firstChild, arguments[0])`, word.length);
+        await js(`const p = document.querySelector('p[data-kind=paragraph]'); p.closest('.ProseMirror').focus(); getSelection().collapse(p.firstChild, arguments[0])`, word.length);
         await type(typed);
         await until('the unsaved mark', () => js('return !document.querySelector("#unsaved").hidden'));
       };
@@ -240,7 +240,7 @@ try {
       assert.equal(await js('return getComputedStyle(document.querySelector("dialog"), "::backdrop").backgroundColor'), 'rgba(0, 0, 0, 0.4)');
       await answer('Compare');
       await asked('Your version');
-      assert.deepEqual(await js(`return [...document.querySelectorAll('.comparison p[data-kind]')].map((p) => getComputedStyle(p).direction)`), Array(4).fill('rtl'));
+      assert.deepEqual(await js(`return [...document.querySelectorAll('.comparison p[data-kind=paragraph]')].map((p) => getComputedStyle(p).direction)`), Array(4).fill('rtl'));
       assert.equal(await js(`return getComputedStyle(document.querySelector('.comparison bdi')).unicodeBidi`), 'isolate');
       assert.equal(readFileSync(path, 'utf8'), theirs);
       // Changed once more while the comparison is open.
@@ -250,7 +250,7 @@ try {
       assert.equal(readFileSync(path, 'utf8'), `${theirs}${other}`);
       await type('\ue00c');
       await until('the choice to close', () => js('return !document.querySelector("dialog")'));
-      assert.equal(await text('.ProseMirror p'), word + typed);
+      assert.equal(await text('.ProseMirror p[data-kind=paragraph]'), word + typed);
       await ctrl('s');
       await asked('changed outside');
       await answer('Keep mine');
@@ -285,9 +285,9 @@ try {
       mkdirSync(folder);
       const path = join(folder, `${name}.qmd`);
       await ctrl('n');
-      await until('the caret in the body', () => js('return document.querySelector("#document-name").textContent === "Untitled" && document.activeElement.matches(".ProseMirror") && getSelection().anchorNode?.parentElement.closest("pre") === null'));
+      await until('the caret in the body', () => js('return document.querySelector("#document-name").textContent === "Untitled" && document.activeElement.matches(".ProseMirror") && getSelection().anchorNode?.parentElement.closest("[data-raw]") === null'));
       await type(word);
-      await until('the word', async () => (await text('.ProseMirror p')) === word);
+      await until('the word', async () => (await text('.ProseMirror p[data-kind=paragraph]')) === word);
       // The extension is added, and a file that already has that name is left alone until the user agrees.
       writeFileSync(path, 'theirs');
       writeFileSync(choice, join(folder, name));
@@ -360,10 +360,10 @@ try {
       await js('[...document.querySelectorAll("dialog button")].find((button) => button.textContent === arguments[0]).click()', label);
     };
     const add = async (word, typed) => {
-      await js(`const p = document.querySelector('p[data-kind]'); p.closest('.ProseMirror').focus();
+      await js(`const p = document.querySelector('p[data-kind=paragraph]'); p.closest('.ProseMirror').focus();
         getSelection().collapse(p.firstChild, p.firstChild.data.indexOf(arguments[0]) + arguments[0].length)`, word);
       await type(typed);
-      await until('the typing', async () => (await text('p[data-kind]')).includes(word + typed));
+      await until('the typing', async () => (await text('p[data-kind=paragraph]')).includes(word + typed));
     };
     const refused = async (command, args) => {
       await js('window.refused = undefined; window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then(() => { window.refused = "done" }, (e) => { window.refused = String(e) })', command, args);
@@ -412,7 +412,7 @@ try {
       await until('the answer', async () => (await text('#message')) === 'Not saved' && !(await asks()));
       closeButton(3);
       await answer('before closing', 'Cancel');
-      assert.ok((await text('p[data-kind]')).includes(word + second));
+      assert.ok((await text('p[data-kind=paragraph]')).includes(word + second));
       assert.equal(await js('return document.querySelector("#unsaved").hidden'), false);
       assert.equal(readFileSync(path, 'utf8'), winner);
       closeButton(3);

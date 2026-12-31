@@ -1,10 +1,11 @@
 import { describe, type Notice } from './environment';
 import { checkEnvironment, getSettings, setQuartoPath } from './ipc';
+import { compact } from './markup';
 import { pathText } from './path-text';
 
 /** The environment report and the Quarto path setting. */
 export function mountEnvironment(panel: HTMLElement): void {
-  panel.innerHTML = `
+  panel.innerHTML = compact(`
     <summary>Environment</summary>
     <div id="report" role="status" aria-live="polite"></div>
     <h2>Quarto executable</h2>
@@ -13,7 +14,7 @@ export function mountEnvironment(panel: HTMLElement): void {
       <input id="quarto-path" dir="ltr" autocomplete="off" spellcheck="false" />
       <button type="submit">Save</button>
       <button type="button" id="clear">Clear</button>
-    </form>`;
+    </form>`);
 
   const report = panel.querySelector<HTMLElement>('#report')!;
   const input = panel.querySelector<HTMLInputElement>('#quarto-path')!;

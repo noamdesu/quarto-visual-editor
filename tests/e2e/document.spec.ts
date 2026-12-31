@@ -106,7 +106,7 @@ for (const { language, text, first, typed, second } of paragraphs) {
     await caret(page, second);
     for (const _ of second) await page.keyboard.press('Backspace');
     await page.keyboard.press('Backspace');
-    await expect(canvas(page).locator('p')).toHaveCount(1);
+    await expect(canvas(page).locator('p[data-kind=paragraph]')).toHaveCount(1);
     expect(await saved(page)).toBe(text.slice(0, text.indexOf('\r\n\r\n')));
   });
 
@@ -155,7 +155,7 @@ for (const { language, text, first, typed, second } of paragraphs) {
     const copied = await page.evaluate(async () => {
       const root = document.querySelector('.ProseMirror')!;
       const noticed = new Promise((done) => document.addEventListener('selectionchange', done, { once: true }));
-      getSelection()!.selectAllChildren(root.querySelector('p')!);
+      getSelection()!.selectAllChildren(root.querySelector('p[data-kind=paragraph]')!);
       await noticed;
       const clipboardData = new DataTransfer();
       root.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
@@ -174,11 +174,11 @@ for (const language of ['he', 'ar']) {
     const text = fixture(`fidelity-${language}`);
     await start(page, [{ path: '/a.qmd', text, hash: 'one' }], [{ hash: 'two' }]);
     await page.getByRole('button', { name: 'Open' }).click();
-    await canvas(page).locator('p').first().click();
+    await canvas(page).locator('p[data-kind=paragraph]').first().click();
     await page.keyboard.press('Control+A');
     await page.keyboard.press('Backspace');
     await page.keyboard.type('x');
-    await expect(canvas(page).locator('pre')).toHaveCount(4);
+    await expect(canvas(page).locator('[data-raw]')).toHaveCount(4);
     expect(await saved(page)).toBe(text);
   });
 }
@@ -190,7 +190,7 @@ for (const [language, word] of [['Hebrew', 'שלום'], ['Arabic', 'مرحبا']
     await page.getByRole('button', { name: 'Open' }).click();
     // Formatted text counts towards its paragraph's direction. Citations, code and math don't.
     for (const [i, direction] of ['rtl', 'ltr', 'rtl', 'rtl'].entries()) {
-      await expect(canvas(page).locator('p').nth(i)).toHaveCSS('direction', direction);
+      await expect(canvas(page).locator('p[data-kind=paragraph]').nth(i)).toHaveCSS('direction', direction);
     }
     await expect(canvas(page).locator('[data-protected]').nth(1)).toHaveCSS('direction', 'ltr');
   });
@@ -235,14 +235,14 @@ for (const { language, word, typed, prose } of raws) {
     await page.keyboard.type('y');
     await page.keyboard.press('Delete');
     await page.keyboard.type('z');
-    await expect(canvas(page).locator('pre')).toHaveText(`z- ${word}\n- b`);
+    await expect(canvas(page).locator('[data-raw]')).toHaveText(`z- ${word}\n- b`);
     await page.keyboard.press('Control+Enter');
     await page.keyboard.type('new');
     expect(await saved(page)).toBe(`${prose}y\n\nz- ${word}\n- b\n\nnew\n`);
     // The whole way back: an empty paragraph goes, and the caret lands in the block.
     for (let i = 0; i < 4; i += 1) await page.keyboard.press('Backspace');
     await page.keyboard.type('!');
-    await expect(canvas(page).locator('p')).toHaveCount(1);
+    await expect(canvas(page).locator('p[data-kind=paragraph]')).toHaveCount(1);
     expect(await saved(page)).toBe(`${prose}y\n\nz- ${word}\n- b!\n`);
   });
 
@@ -252,7 +252,7 @@ for (const { language, word, typed, prose } of raws) {
       `- @smith ${word}.`, `[@smith, p. 1] ${word}.`, `${word} $a +`, `b = ${word}$ ${word}.`, `${word} world $$`, `${word} + x`, `$$ world.`, ':::'];
     await show(page, lines.join('\n'));
     // Where each line starts and ends on the screen says which direction it runs in.
-    const runs = await canvas(page).locator('pre').evaluate((block) => {
+    const runs = await canvas(page).locator('[data-raw]').evaluate((block) => {
       const text = block.textContent!;
       const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
       const places: DOMRect[] = [];
@@ -271,7 +271,7 @@ for (const { language, word, typed, prose } of raws) {
     });
     const rtl = new Set([`${word} world.`, `- ${word} $${word} + 1$ end.`, `- @smith ${word}.`, `[@smith, p. 1] ${word}.`, `${word} $a +`, `b = ${word}$ ${word}.`, `${word} world $$`]);
     expect(runs).toEqual(lines.map((line) => [line, line === '' ? '' : rtl.has(line) ? 'rtl' : 'ltr']));
-    await expect(canvas(page).locator('pre bdi', { hasText: `$${word} + 1$` })).toHaveCSS('direction', 'ltr');
+    await expect(canvas(page).locator('[data-raw] bdi', { hasText: `$${word} + 1$` })).toHaveCSS('direction', 'ltr');
   });
 
   test(`a broken file opens with a warning that leads to the block, and saves unchanged: ${language}`, async ({ page }) => {
@@ -291,7 +291,7 @@ for (const { language, word, typed, prose } of raws) {
     await page.keyboard.press('Enter');
     await expect(canvas(page).locator('.ProseMirror')).toBeFocused();
     await page.keyboard.type('x');
-    await expect(canvas(page).locator('pre').nth(1)).toHaveText(`x::: {.note}\n${word}\n\nend`);
+    await expect(canvas(page).locator('[data-raw]').nth(1)).toHaveText(`x::: {.note}\n${word}\n\nend`);
     await page.keyboard.press('Backspace');
     await page.keyboard.press('Control+End');
     await page.keyboard.press('Enter');
@@ -316,7 +316,7 @@ for (const { language, word, typed, prose } of raws) {
     await client.send('Input.insertText', { text: '`a`' });
     await page.keyboard.type('!');
     // The code found in it is set apart once the composition is over.
-    await expect(canvas(page).locator('pre bdi')).toHaveText(['`a`', '$x$']);
+    await expect(canvas(page).locator('[data-raw] bdi')).toHaveText(['`a`', '$x$']);
     expect(await saved(page)).toBe(`- ${word}\`a\`! $x$ end\n`);
   });
 
@@ -325,7 +325,7 @@ for (const { language, word, typed, prose } of raws) {
     const copied = await page.evaluate(async () => {
       const root = document.querySelector('.ProseMirror')!;
       const noticed = new Promise((done) => document.addEventListener('selectionchange', done, { once: true }));
-      getSelection()!.selectAllChildren(root.querySelector('pre')!);
+      getSelection()!.selectAllChildren(root.querySelector('[data-raw]')!);
       await noticed;
       const clipboardData = new DataTransfer();
       root.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
@@ -339,8 +339,8 @@ for (const { language, word, typed, prose } of raws) {
   test(`a citation dragged into a raw block becomes its text: ${language}`, async ({ page }) => {
     await show(page, `${prose} [@smith2020]\n\n- ${word}\n- b\n`);
     // The whole paragraph moves, held by its citation.
-    const [from, to] = [await canvas(page).locator('[data-protected]').boundingBox(), await canvas(page).locator('pre').boundingBox()];
-    await canvas(page).locator('p').click({ clickCount: 3 });
+    const [from, to] = [await canvas(page).locator('[data-protected]').boundingBox(), await canvas(page).locator('[data-raw]').boundingBox()];
+    await canvas(page).locator('p[data-kind=paragraph]').click({ clickCount: 3 });
     await page.mouse.move(from!.x + 10, from!.y + 10);
     await page.mouse.down();
     // A drag starts only after a few small moves.
@@ -348,7 +348,7 @@ for (const { language, word, typed, prose } of raws) {
     await page.mouse.move(to!.x + 60, to!.y + to!.height - 20, { steps: 5 });
     await page.mouse.up();
     await expect(canvas(page).locator('[data-protected]')).toHaveCount(0);
-    await expect(canvas(page).locator('pre')).toHaveText(`- ${word}\n- b${prose} [@smith2020]`);
+    await expect(canvas(page).locator('[data-raw]')).toHaveText(`- ${word}\n- b${prose} [@smith2020]`);
   });
 }
 
@@ -464,7 +464,7 @@ for (const { language, z, y, text, word, typed } of undos) {
       async () => { await caret(page, `- ${word}`); await page.keyboard.press('Enter'); },
       () => page.keyboard.type(typed),
       async () => { await caret(page, ' ', 'after'); await page.keyboard.press('Delete'); await page.keyboard.press('Delete'); },
-      async () => { await canvas(page).locator('p').last().click({ clickCount: 3 }); await page.keyboard.press('Backspace'); },
+      async () => { await canvas(page).locator('p[data-kind=paragraph]').last().click({ clickCount: 3 }); await page.keyboard.press('Backspace'); },
     ];
     // A save parts the steps.
     const states = [content];

@@ -70,7 +70,8 @@ export const extensions: Extensions = [
     addAttributes: () => ({ kind: { default: 'source' } }),
     renderHTML: ({ node }) => {
       const kind = node.attrs.kind as BlockKind;
-      return ['pre', { 'data-kind': kind, dir: direction[kind], spellcheck: kind === 'source' ? undefined : 'false' }, 0];
+      // Not a `pre`: after any block but a `p`, WebKitGTK gives screen readers lines that are off by a character.
+      return ['p', { 'data-raw': '', 'data-kind': kind, dir: direction[kind], spellcheck: kind === 'source' ? undefined : 'false' }, 0];
     },
   }),
 ];

@@ -7,10 +7,10 @@ async function show(page: Page, text: string, projectMetadata: string[] = []) {
   await page.getByRole('button', { name: 'Open' }).click();
   await expect(page.locator('#message')).toHaveText(/^Opened/);
 }
-const paragraph = (page: Page, i = 0) => canvas(page).locator('p').nth(i);
+const paragraph = (page: Page, i = 0) => canvas(page).locator('p[data-kind=paragraph]').nth(i);
 
 /** Each line of a raw block, with the side of the block it starts on. */
-const sides = (page: Page, i = 0) => canvas(page).locator('pre[data-kind=source]').nth(i).evaluate((block) => {
+const sides = (page: Page, i = 0) => canvas(page).locator('[data-raw][data-kind=source]').nth(i).evaluate((block) => {
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
   const { left, right } = block.getBoundingClientRect();
   const lines: [string, string][] = [];
@@ -118,7 +118,7 @@ for (const [language, script, word, height] of [['Hebrew', 'he', 'שלום', 1.7
     expect((await sides(page, 1))[0]![1]).toBe('rtl');
     expect((await sides(page, 2))[0]![1]).toBe('ltr');
     expect((await sides(page, 3)).map(([, side]) => side)).toEqual(['rtl', 'rtl', 'rtl']);
-    await expect(canvas(page).locator('pre bdi', { hasText: '[Smith!]' })).toHaveCSS('direction', 'ltr');
+    await expect(canvas(page).locator('[data-raw] bdi', { hasText: '[Smith!]' })).toHaveCSS('direction', 'ltr');
   });
 
   test(`a footnote runs the way its own text does: ${language}`, async ({ page }) => {

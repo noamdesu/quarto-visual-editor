@@ -3,11 +3,12 @@ import './styles/fonts.css';
 import './styles/app.css';
 import { mountEnvironment } from './environment-panel';
 import { openWindow } from './ipc';
+import { compact } from './markup';
 import { onShortcut } from './shortcuts';
 import { mountWorkspace } from './workspace';
 
 const app = document.querySelector<HTMLElement>('#app')!;
-app.innerHTML = `
+app.innerHTML = compact(`
   <header role="toolbar" aria-label="Document actions">
     <button type="button" id="new" aria-keyshortcuts="Control+N" title="Ctrl+N">New</button>
     <button type="button" id="open" aria-keyshortcuts="Control+O" title="Ctrl+O">Open</button>
@@ -16,9 +17,9 @@ app.innerHTML = `
     <button type="button" id="language" disabled>Language</button>
     <button type="button" id="new-window" aria-keyshortcuts="Control+Shift+N" title="Ctrl+Shift+N">New window</button>
     <div id="direction" role="group" aria-label="Text direction">
-      <button type="button" data-direction="auto" disabled>Auto</button>
-      <button type="button" data-direction="rtl" aria-keyshortcuts="Control+Shift+D" title="Ctrl+Shift+D" disabled>Right-to-left</button>
-      <button type="button" data-direction="ltr" aria-keyshortcuts="Control+Shift+A" title="Ctrl+Shift+A" disabled>Left-to-right</button>
+      <button type="button" data-direction="auto" aria-pressed="false" disabled>Auto</button>
+      <button type="button" data-direction="rtl" aria-pressed="false" aria-keyshortcuts="Control+Shift+D" title="Ctrl+Shift+D" disabled>Right-to-left</button>
+      <button type="button" data-direction="ltr" aria-pressed="false" aria-keyshortcuts="Control+Shift+A" title="Ctrl+Shift+A" disabled>Left-to-right</button>
     </div>
     <span id="document-name"></span>
     <span id="unsaved" role="img" aria-label="Unsaved changes" title="Unsaved changes" hidden>●</span>
@@ -29,7 +30,7 @@ app.innerHTML = `
     <section id="canvas" aria-label="Document" hidden></section>
   </main>
   <section id="warnings" aria-label="Warnings" hidden><ul></ul></section>
-  <footer id="message" role="status"></footer>`;
+  <footer id="message" role="status"></footer>`);
 
 const find = <T extends HTMLElement>(id: string) => app.querySelector<T>(`#${id}`)!;
 const environment = find<HTMLDetailsElement>('environment');

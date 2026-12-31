@@ -80,14 +80,17 @@ main {
 summary { font-size: var(--text-h4); font-weight: 600; margin-block-end: var(--space-4); cursor: pointer; }
 
 /* The document. pre-wrap keeps every space and line break of the source visible, against Tiptap's own style for parts that can't be edited. */
-:is(.ProseMirror, .comparison) :is(p[data-kind], pre[data-kind], bdi[data-protected], span[data-protected]) { white-space: pre-wrap; }
+:is(.ProseMirror, .comparison) :is(p[data-kind], bdi[data-protected], span[data-protected]) { white-space: pre-wrap; }
+/* ProseMirror puts this empty image beside a construct at the edge of a paragraph. While it is visible, WebKitGTK crashes when a
+   screen reader asks about text further on. Its place must stay: with no box, the arrow keys skip the paragraph. */
+img.ProseMirror-separator { visibility: hidden; }
 /* The caret shows where the focus is. */
 .ProseMirror:focus-visible { outline: none; }
 [data-kind] { overflow-wrap: anywhere; text-align: start; margin-block: 0 var(--space-4); }
-p[data-kind] { font: 400 var(--text-prose) / var(--leading-prose-latin) var(--font-prose); }
+p[data-kind='paragraph'] { font: 400 var(--text-prose) / var(--leading-prose-latin) var(--font-prose); }
 p[data-script='he'] { line-height: var(--leading-prose-hebrew); }
 p[data-script='ar'] { line-height: var(--leading-prose-arabic); }
-pre[data-kind] {
+[data-raw] {
   font: 400 var(--text-sm) / var(--leading-code) var(--font-mono);
   background: var(--color-bg-code);
   border: 1px solid var(--color-border-subtle);
@@ -95,22 +98,21 @@ pre[data-kind] {
   border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-4) var(--space-3);
 }
-/* What marks a raw block. Its group already has this as its name, so it isn't read out twice. */
-pre[data-label]::before {
-  content: attr(data-label);
-  content: attr(data-label) / '';
-  display: block;
+/* What marks a raw block. Its group already has this as its name, so it isn't read out twice.
+   Inline, on a line of its own: after a block, WebKitGTK stops telling screen readers where the caret is. */
+[data-raw][data-label]::before {
+  content: attr(data-label) '\a';
+  content: attr(data-label) '\a' / '';
+  white-space: pre-line;
   direction: ltr;
   unicode-bidi: isolate;
-  margin-block-end: var(--space-1);
   font: 600 var(--text-2xs) / var(--leading-ui) var(--font-ui);
   color: var(--color-text-secondary);
 }
-pre[data-warning] { border-color: var(--color-trust-untrusted-border); border-inline-start-color: var(--color-semantic-warning); }
-pre[data-warning]::before {
-  content: attr(data-label) '\a⚠ ' attr(data-warning);
-  content: attr(data-label) '\a⚠ ' attr(data-warning) / '';
-  white-space: pre-line;
+[data-raw][data-warning] { border-color: var(--color-trust-untrusted-border); border-inline-start-color: var(--color-semantic-warning); }
+[data-raw][data-warning]::before {
+  content: attr(data-label) '\a⚠ ' attr(data-warning) '\a';
+  content: attr(data-label) '\a⚠ ' attr(data-warning) '\a' / '';
   color: var(--color-trust-untrusted-text);
 }
 /* A construct inside a paragraph, moved and removed as one piece. Its text may hold line breaks. */
@@ -128,7 +130,7 @@ pre[data-warning]::before {
 
 /* Mixed markup and prose: each line has its own direction. `plaintext` takes it from the first strong character of the
    line, so an invisible one is put there. It exists only on the screen, and can't be selected or copied. */
-pre[data-kind='source'] { unicode-bidi: plaintext; }
+[data-raw][data-kind='source'] { unicode-bidi: plaintext; }
 [data-line]::before { content: '\200e'; }
 [data-line='rtl']::before { content: '\200f'; }
 
