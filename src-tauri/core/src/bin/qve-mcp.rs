@@ -47,6 +47,8 @@ fn parse_args() -> Option<Context> {
     Some(Context {
         settings_file: settings?,
         fonts_dir: fonts?,
+        // Only what the user saves in the app is theirs. An agent's file must not pass for one.
+        saved_files: None,
     })
 }
 

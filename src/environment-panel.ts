@@ -1,10 +1,11 @@
 import { describe, type Notice } from './environment';
 import { checkEnvironment, getSettings, setQuartoPath } from './ipc';
+import { compact } from './markup';
 import { pathText } from './path-text';
 
 /** The environment report and the Quarto path setting. */
 export function mountEnvironment(panel: HTMLElement): void {
-  panel.innerHTML = `
+  panel.innerHTML = compact(`
     <summary>Environment</summary>
     <div id="report" role="status" aria-live="polite"></div>
     <h2>Quarto executable</h2>
@@ -13,7 +14,7 @@ export function mountEnvironment(panel: HTMLElement): void {
       <input id="quarto-path" dir="ltr" autocomplete="off" spellcheck="false" />
       <button type="submit">Save</button>
       <button type="button" id="clear">Clear</button>
-    </form>`;
+    </form>`);
 
   const report = panel.querySelector<HTMLElement>('#report')!;
   const input = panel.querySelector<HTMLInputElement>('#quarto-path')!;
@@ -37,10 +38,13 @@ export function mountEnvironment(panel: HTMLElement): void {
   /** Runs one action at a time, then re-checks, so the report always matches the setting. */
   async function run(action?: () => Promise<unknown>): Promise<void> {
     buttons.forEach((b) => (b.disabled = true));
+    const before = input.value;
     report.setAttribute('aria-busy', 'true');
     try {
       await action?.();
-      input.value = (await getSettings()).quartoPath ?? '';
+      const { quartoPath } = await getSettings();
+      // What was typed meanwhile is newer.
+      if (input.value === before) input.value = quartoPath ?? '';
       show(describe(await checkEnvironment()));
     } catch (error) {
       show([{ level: 'error', parts: ['Something went wrong: ', { code: String(error) }] }]);

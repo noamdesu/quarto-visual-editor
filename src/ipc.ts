@@ -46,6 +46,31 @@ export interface OpenedDocument {
 
 /** Shows the system's open dialog. Null when the user cancels it. */
 export const openDocument = () => invoke<OpenedDocument | null>('document_open');
-/** Refuses unless the file on disk still has `expectedHash`. */
-export const saveDocument = (path: string, text: string, expectedHash: string) =>
-  invoke<{ hash: string }>('document_save', { path, text, expectedHash });
+/** Reads a file that was opened here again, as it is on disk now. */
+export const readAgain = (path: string) => invoke<OpenedDocument>('document_open', { path });
+/**
+ * Refuses unless the file on disk still has `expectedHash`. Null means there must be no file yet.
+ * `replace` says that the user agreed to replace a file the system's dialog didn't ask about.
+ */
+export const saveDocument = (path: string, text: string, expectedHash: string | null, replace?: true) =>
+  invoke<{ hash: string; notRecorded?: string | null }>('document_save', { path, text, expectedHash, replace });
+
+export interface SaveTarget {
+  path: string;
+  /** Whether `.qmd` was added to the name, so that the dialog asked nothing about a file that has it. */
+  renamed: boolean;
+  /** The hash of the file already there. */
+  hash: string | null;
+  /** Whether that is the document's present file. */
+  isCurrent: boolean;
+}
+
+/** Shows the system's save dialog, starting at the document's present path. Null when the user cancels it. */
+export const chooseSaveTarget = (current: string | null) => invoke<SaveTarget | null>('document_save_target', { current });
+
+/** Says that this window can ask about unsaved changes. Returns the document it was opened for, if any. */
+export const windowReady = () => invoke<OpenedDocument | null>('window_ready');
+/** Opens another, empty window. */
+export const openWindow = () => invoke<null>('window_open');
+/** Closes this window without asking. */
+export const closeWindow = () => invoke<null>('window_close');

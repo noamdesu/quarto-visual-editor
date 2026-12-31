@@ -13,6 +13,7 @@ fn every_available_tool_is_implemented_and_no_planned_one_is_listed() {
     let context = Context {
         settings_file: tmp.path().join("settings.json"),
         fonts_dir: tmp.path().into(),
+        saved_files: None,
     };
     let all: Value = serde_json::from_str(DEFINITIONS).unwrap();
     for tool in all["tools"].as_array().unwrap() {
@@ -65,7 +66,7 @@ fn stdio_session() {
         .collect();
     assert_eq!(replies.len(), 7, "the notification gets no reply");
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-03-26");
-    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 5);
+    assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 6);
     assert_eq!(
         replies[2]["result"]["structuredContent"]["quartoPath"],
         "/אין/quarto"

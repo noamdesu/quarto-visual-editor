@@ -1,0 +1,26 @@
+---
+title: By hand
+format:
+  typst:
+    keep-typ: true
+---
+
+::: {dir="rtl"}
+Forced to the right.
+:::
+
+::: {dir="ltr"}
+משפט בעברית משמאל.
+:::
+
+كما [C++ (draft)]{dir="ltr"} محمد.
+
+Latin [alpha שלום, beta]{dir="rtl"} closing.
+
+::: {.callout-note}
+Aside.
+
+::: {dir="rtl"}
+Noted here.
+:::
+:::

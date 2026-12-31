@@ -36,9 +36,17 @@ describe('Quarto reads typed text as it was typed', () => {
     'snake_case ו-שלום_עולם', 'C# 2 * 3 a@b.com', '*נטוי* _مائل_ **עבה**', '[א](ב) ![ג] ^[د]', '$5 ו-$6', '`x` \\alpha C:\\x', 'צה"ל "ציטוט" \'א\'',
     "ג'ורג' it's", '@smith [@כהן] -@x', '{{< meta x >}} {.a}', '<b>x</b> <!-- y --> &amp;', 'H~2~O x^2^ ~~א~~', 'a -- b --- c... d', '# כותרת', '- بند',
     '1. פריט', '> اقتباس', '---', '::: {.a}', '| א | ב |', ': הגדרה', '$$x$$', '(@a) x', '+ a', '~~~ r', '```{r}',
+    // A vowel mark typed after `_` or `'`.
+    'שלום_ָ', 'a_َب', "x'ָב",
   ])('%s', async (typed) => {
     const { problems, blocks } = await quartoRead(edited('ראשונה\n', ({ add }) => add('ראשונה', typed)));
     expect(problems).toEqual([]);
     expect(blocks.map((block: { t: string; c: any }) => [block.t, plain(block.c)])).toEqual([['Para', 'ראשונה'], ['Para', typed]]);
+  });
+
+  test.concurrent.each([['אחת', 'שתיים'], ['واحد', 'اثنان']])('colons at the start of a later line: %s', async (one, two) => {
+    const { problems, blocks } = await quartoRead(edited(`${one}\n${two}\n`, ({ type }) => type(two, `::: ::: ${two}`)));
+    expect(problems).toEqual([]);
+    expect(blocks.map((block: { t: string; c: any }) => [block.t, plain(block.c)])).toEqual([['Para', `${one} ::: ::: ${two}`]]);
   });
 });

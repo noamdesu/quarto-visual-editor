@@ -7,10 +7,10 @@ async function show(page: Page, text: string, projectMetadata: string[] = []) {
   await page.getByRole('button', { name: 'Open' }).click();
   await expect(page.locator('#message')).toHaveText(/^Opened/);
 }
-const paragraph = (page: Page, i = 0) => canvas(page).locator('p').nth(i);
+const paragraph = (page: Page, i = 0) => canvas(page).locator('p[data-kind=paragraph]').nth(i);
 
 /** Each line of a raw block, with the side of the block it starts on. */
-const sides = (page: Page, i = 0) => canvas(page).locator('pre[data-kind=source]').nth(i).evaluate((block) => {
+const sides = (page: Page, i = 0) => canvas(page).locator('[data-raw][data-kind=source]').nth(i).evaluate((block) => {
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
   const { left, right } = block.getBoundingClientRect();
   const lines: [string, string][] = [];
@@ -43,12 +43,13 @@ for (const { name, own, container, document, runs, expected } of cases) {
   test(`shared direction case: ${name}`, async ({ page }) => {
     const text = runs.map((run) => ('text' in run ? run.text! : written[run.kind as keyof typeof written])).join('');
     const front = document ? `---\ndir: ${document}\n---\n\n` : '';
-    if (own === 'auto' && !container) {
-      await show(page, front + text);
+    // A div that only sets the direction of one paragraph is the paragraph's own.
+    if (own === 'auto' && (text || !container)) {
+      await show(page, front + (container ? `::: {dir="${container}"}\n${text}\n:::` : text));
       await expect(paragraph(page)).toHaveAttribute('dir', expected);
       return;
     }
-    // Only a heading holds a direction of its own.
+    // A heading has its own in its attributes.
     const block = own === 'auto' ? text : `# ${text} {dir="${own}"}`;
     await show(page, `${front}::: {dir="${container}"}\n${block}\n:::`);
     expect((await sides(page))[1]).toEqual([block, expected]);
@@ -117,7 +118,7 @@ for (const [language, script, word, height] of [['Hebrew', 'he', 'שלום', 1.7
     expect((await sides(page, 1))[0]![1]).toBe('rtl');
     expect((await sides(page, 2))[0]![1]).toBe('ltr');
     expect((await sides(page, 3)).map(([, side]) => side)).toEqual(['rtl', 'rtl', 'rtl']);
-    await expect(canvas(page).locator('pre bdi', { hasText: '[Smith!]' })).toHaveCSS('direction', 'ltr');
+    await expect(canvas(page).locator('[data-raw] bdi', { hasText: '[Smith!]' })).toHaveCSS('direction', 'ltr');
   });
 
   test(`a footnote runs the way its own text does: ${language}`, async ({ page }) => {
@@ -170,6 +171,118 @@ for (const [language, script, word, height] of [['Hebrew', 'he', 'שלום', 1.7
     await expect(paragraph(page)).toHaveAttribute('dir', 'rtl');
     expect(await page.evaluate(() => (window as any).seen)).toEqual(['rtl']);
     expect(await saved(page)).toBe(`2024${word}\n\n- 12\n`);
+  });
+}
+
+const SHOWN: [string, string, string] = ['Auto', 'Right-to-left', 'Left-to-right'];
+const control = (page: Page, name: string) => page.getByRole('group', { name: 'Text direction' }).getByRole('button', { name });
+const pressed = async (page: Page, name: string) => {
+  for (const other of SHOWN) await expect(control(page, other)).toHaveAttribute('aria-pressed', String(other === name));
+};
+/** Selects from the start of one word to the end of another. */
+async function select(page: Page, first: string, last = first) {
+  await canvas(page).locator('.ProseMirror').focus();
+  await canvas(page).evaluate((root, words) => {
+    const places = words.map((word) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const at = walker.currentNode.textContent!.indexOf(word);
+        if (at !== -1) return { node: walker.currentNode, at, end: at + word.length };
+      }
+      throw new Error(`not shown: ${word}`);
+    });
+    getSelection()!.setBaseAndExtent(places[0]!.node, places[0]!.at, places[1]!.node, places[1]!.end);
+  }, [first, last]);
+  await page.waitForTimeout(50);
+}
+
+for (const [language, word, other, [rtlKey, ltrKey]] of [
+  ['Hebrew', 'שלום', 'עולם', ['ג', 'ש']], ['Arabic', 'مرحبا', 'العالم', ['ي', 'ش']],
+] as const) {
+  test(`the direction of a paragraph is set by physical key and by button: ${language}`, async ({ page }) => {
+    const source = `Smith ${word}\r\n\r\n${other}\r\n`;
+    await show(page, source);
+    await expect(control(page, 'Auto')).toBeEnabled();
+    await caret(page, 'Smith');
+    await pressed(page, 'Auto');
+    expect(await press(page, 'KeyD', rtlKey, { shiftKey: true })).toBe(true);
+    await expect(paragraph(page)).toHaveCSS('direction', 'rtl');
+    await expect(paragraph(page, 1)).toHaveCSS('direction', 'rtl');
+    await pressed(page, 'Right-to-left');
+    expect(await saved(page)).toBe(`::: {dir="rtl"}\r\nSmith ${word}\r\n:::\r\n\r\n${other}\r\n`);
+    await page.keyboard.type('!');
+    await expect(paragraph(page)).toHaveText(`Smith! ${word}`);
+    await page.keyboard.press('Backspace');
+    await press(page, 'KeyA', ltrKey, { ctrlKey: false, metaKey: true, shiftKey: true });
+    await expect(paragraph(page)).toHaveCSS('direction', 'ltr');
+    await pressed(page, 'Left-to-right');
+    await control(page, 'Auto').click();
+    await pressed(page, 'Auto');
+    await expect(canvas(page).locator('.ProseMirror')).toBeFocused();
+    expect(await saved(page)).toBe(source);
+  });
+
+  test(`one undo takes back the direction of every selected paragraph, and nothing typed: ${language}`, async ({ page }) => {
+    await show(page, `a\n\n${word}\n\n${other}\n`);
+    await caret(page, 'a');
+    await page.keyboard.type('b');
+    await select(page, 'ab', word);
+    await press(page, 'KeyA', ltrKey, { shiftKey: true });
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('c');
+    expect(await saved(page)).toBe(`::: {dir="ltr"}\nab\n:::\n\n::: {dir="ltr"}\n${word}c\n:::\n\n${other}\n`);
+    await press(page, 'KeyZ', 'z');
+    await expect(paragraph(page, 1)).toHaveText(word);
+    await expect(paragraph(page, 1)).toHaveCSS('direction', 'ltr');
+    await press(page, 'KeyZ', 'z');
+    await expect(paragraph(page, 1)).toHaveCSS('direction', 'rtl');
+    expect(await saved(page)).toBe(`ab\n\n${word}\n\n${other}\n`);
+  });
+
+  test(`a phrase is set apart as one span, changed and freed again: ${language}`, async ({ page }) => {
+    await show(page, `Smith ${word}, C\\# ${other} end.\n`);
+    await select(page, word, 'C#');
+    await control(page, 'Right-to-left').click();
+    const span = canvas(page).locator('p bdi');
+    await expect(span).toHaveText(`[${word}, C\\#]{dir="rtl"}`);
+    await expect(span).toHaveCSS('direction', 'rtl');
+    await pressed(page, 'Right-to-left');
+    await press(page, 'KeyA', ltrKey, { shiftKey: true });
+    await expect(span).toHaveCSS('direction', 'ltr');
+    await expect(span).toHaveCount(1);
+    expect(await saved(page)).toBe(`Smith [${word}, C\\#]{dir="ltr"} ${other} end.\n`);
+    await control(page, 'Auto').click();
+    await expect(span).toHaveCount(0);
+    expect(await saved(page)).toBe(`Smith ${word}, C\\# ${other} end.\n`);
+  });
+
+  test(`a paragraph in a raw div gets its own div, keeps the caret, and a list says why not: ${language}`, async ({ page }) => {
+    await show(page, `::: {.note}\nSmith\n\n${word}\n:::\n\n- ${other}\n`);
+    await caret(page, word);
+    await press(page, 'KeyA', ltrKey, { shiftKey: true });
+    await pressed(page, 'Left-to-right');
+    expect((await sides(page)).slice(3)).toEqual([[word, 'ltr'], [':::', 'ltr'], [':::', 'ltr']]);
+    await page.keyboard.type('x');
+    expect(await saved(page)).toBe(`::: {.note}\nSmith\n\n::: {dir="ltr"}\n${word}x\n:::\n:::\n\n- ${other}\n`);
+    await caret(page, other);
+    await press(page, 'KeyA', ltrKey, { shiftKey: true });
+    await expect(page.locator('#message')).toContainText('Direction can be set on paragraphs');
+  });
+
+  test(`pasting keeps the editor's own directions, and takes none from elsewhere: ${language}`, async ({ page }) => {
+    await show(page, `${word}\n\nb\n`);
+    await caret(page, word);
+    await press(page, 'KeyA', ltrKey, { shiftKey: true });
+    const paste = (markup: string) => canvas(page).locator('.ProseMirror').evaluate((editor, markup) => {
+      const data = new DataTransfer();
+      data.setData('text/html', markup);
+      editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }, markup);
+    await caret(page, 'b');
+    await paste(`<p dir="rtl">x</p><p dir="rtl">y</p>`);
+    expect(await saved(page)).toBe(`::: {dir="ltr"}\n${word}\n:::\n\nbx\n\ny\n`);
+    await paste(`<p>1</p><p data-direction="rtl">z</p>`);
+    expect(await saved(page)).toBe(`::: {dir="ltr"}\n${word}\n:::\n\nbx\n\ny1\n\n::: {dir="rtl"}\nz\n:::\n`);
   });
 }
 

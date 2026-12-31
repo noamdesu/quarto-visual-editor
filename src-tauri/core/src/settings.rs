@@ -15,14 +15,8 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// A missing file means defaults. A damaged file is an error, so that saving
-    /// can't silently replace it.
     pub fn load(file: &Path) -> io::Result<Self> {
-        match std::fs::read(file) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e),
-        }
+        files::read_json(file)
     }
 
     pub fn save(&self, file: &Path) -> io::Result<()> {
@@ -30,8 +24,6 @@ impl Settings {
             .parent()
             .ok_or_else(|| io::Error::other("settings path has no parent"))?;
         std::fs::create_dir_all(dir)?;
-        let mut bytes = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
-        bytes.push(b'\n');
-        files::replace(file, &bytes, || Ok(()))
+        files::write_json(file, self)
     }
 }

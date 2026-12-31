@@ -62,7 +62,7 @@ describe('blocks', () => {
       ['paragraph', 'تذكر الفقرة الأولى C# و snake_case،\nمقسمة يدويًا على سطرين مع حاشية^[ملاحظة] ورابط إلى [الموقع][ref].'],
       ['source', '- first\n- second'],
       ['code', '```\nplain  code   without attributes\n```'],
-      ['source', '::: {dir="ltr"}\nAn English paragraph in a div.\n:::'],
+      ['paragraph', '::: {dir="ltr"}\nAn English paragraph in a div.\n:::'],
       ['source', '[ref]: https://example.com'],
     ]);
   });
@@ -74,7 +74,7 @@ describe('blocks', () => {
       ['paragraph', 'הפסקה הראשונה מזכירה C# ו-snake_case,\nשבורה ידנית לשתי שורות עם הערה^[הערת שוליים] וקישור אל [האתר][ref].'],
       ['source', '- first\n- second'],
       ['code', '```\nplain  code   without attributes\n```'],
-      ['source', '::: {dir="ltr"}\nAn English paragraph in a div.\n:::'],
+      ['paragraph', '::: {dir="ltr"}\nAn English paragraph in a div.\n:::'],
       ['source', '[ref]: https://example.com'],
     ]);
   });
@@ -229,6 +229,12 @@ describe('inside a paragraph', () => {
   test.each(['*a ', '[', '`', '$a ', '{{< ', '~~a ', '"a ', '<!-- ', '[@a ', '``a` '])('a long run of %j is read at once', (piece) => {
     const start = performance.now();
     readInline(`${piece.repeat(5000)}א`);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  test.each([['<!-- ', 'א'], ['<a ', 'ب']])('four times as many %j that nothing closes are still read at once', (piece, letter) => {
+    const start = performance.now();
+    expect(readInline(`${piece.repeat(20_000)}${letter}`).some((part) => part.protected)).toBe(false);
     expect(performance.now() - start).toBeLessThan(500);
   });
 });

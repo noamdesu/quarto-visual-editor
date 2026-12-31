@@ -1,6 +1,6 @@
 /** Writes the parts of an edited paragraph so that Quarto 2 reads them as the editor shows them. */
 import { opensBlock } from './blocks';
-import { continuesAddress, endsInWord, quoteRole, readInline, startsWithWord, type Part } from './inline';
+import { continuesAddress, endsInWord, isCitation, quoteRole, readInline, startsWithWord, type Part } from './inline';
 
 /** A part on its way to the file. What is typed has only the fields of a part. */
 export interface Piece extends Part {
@@ -16,15 +16,16 @@ export interface Piece extends Part {
 
 export const isBlank = (piece: Part | undefined) => piece !== undefined && !piece.protected && /^[ \t]$/.test(piece.text);
 export const isLineEnd = (piece: Part | undefined) => piece !== undefined && !piece.protected && piece.text === '\n';
-const isHardBreak = (piece: Part | undefined) => piece !== undefined && piece.protected && /^(?:\\| {2,})[\r\n]+$/.test(piece.source);
+export const isHardBreak = (piece: Part | undefined) => piece !== undefined && piece.protected && /^(?:\\| {2,})[\r\n]+$/.test(piece.source);
 const startsLine = (previous: Part | undefined) => previous === undefined || isLineEnd(previous) || isHardBreak(previous);
 
-/** What the file should hold for a paragraph, so that Quarto reads what the editor shows. */
-export function paragraphSource(list: Piece[], partners: Map<Part, Part>): string {
+/** What the file should hold for a paragraph, or for a `phrase` in the middle of one, so that Quarto reads what the editor shows. */
+export function paragraphSource(list: Piece[], partners: Map<Part, Part>, ending: string, phrase = false): string {
   const parts = tidy(list);
-  escapeCharacters(parts, partners);
+  escapeCharacters(parts, partners, phrase ? ['[', ']'] : [' ', ' ']);
   separateConstructs(parts);
-  escapeLineStarts(parts);
+  partCitations(parts, ending);
+  escapeLineStarts(parts, phrase);
   return parts.map((part) => part.source).join('');
 }
 
@@ -52,7 +53,7 @@ function tidy(list: Piece[]): Piece[] {
 
 const escape = (part: Piece) => { part.source = `\\${part.source}`; };
 /** Runs that would become a dash or an ellipsis. Escaping some of the characters keeps them all. */
-const isRun = (part: Piece | undefined): part is Piece => part !== undefined && !part.protected && /^(?:-{2,}|\.{3,})$/.test(part.source);
+export const isRun = <T extends Part>(part: T | undefined): part is T => part !== undefined && !part.protected && /^(?:-{2,}|\.{3,})$/.test(part.source);
 const spellOut = (part: Piece) => {
   part.source = part.source.replace(/--/g, '-\\-').replace(/\.{3}/g, '..\\.');
 };
@@ -60,8 +61,11 @@ const isEscaped = (part: Piece) => !part.protected && part.source !== part.text 
 const isMark = (part: Piece | undefined): part is Piece =>
   part !== undefined && !part.protected && !isEscaped(part) && /^[!-/:-@[-`{-~]$/.test(part.text);
 
+/** What stands before the first part and after the last. */
+type Edges = readonly [string, string];
+
 /** Escapes what Quarto would take for markup, or refuse as markup left open. */
-function escapeCharacters(parts: Piece[], partners: Map<Part, Part>): void {
+function escapeCharacters(parts: Piece[], partners: Map<Part, Part>, edges: Edges): void {
   const place = new Map(parts.map((part, i) => [part.origin, i]));
   const text = (i: number) => parts[i]?.source ?? '';
   const intact = (i: number) => {
@@ -77,13 +81,13 @@ function escapeCharacters(parts: Piece[], partners: Map<Part, Part>): void {
       // A quotation the file already had stays one only while both of its marks still work.
       const partner = place.get(partners.get(origin)!);
       if (partner === undefined || !intact(i) || !intact(partner)) escape(part);
-    } else if ((!part.settled && needsEscape(part.text, parts, i)) || (!part.settledFar && isMisread(part.text, parts, i))) escape(part);
+    } else if ((!part.settled && needsEscape(part.text, parts, i, edges)) || (!part.settledFar && isMisread(part.text, parts, i))) escape(part);
   });
 }
 
-function needsEscape(mark: string, parts: Piece[], i: number): boolean {
-  const previous = parts[i - 1]?.source ?? ' ';
-  const next = parts[i + 1]?.source ?? ' ';
+function needsEscape(mark: string, parts: Piece[], i: number, edges: Edges): boolean {
+  const previous = parts[i - 1]?.source ?? edges[0];
+  const next = parts[i + 1]?.source ?? edges[1];
   const alone = /\s$/.test(previous) && /^\s/.test(next);
   switch (mark) {
     case '\\': case '`': case '$': case '[': case ']': case '{': case '}': case '"':
@@ -94,7 +98,8 @@ function needsEscape(mark: string, parts: Piece[], i: number): boolean {
       // An address such as a@b.com is plain text.
       return !alone && !continuesAddress(previous);
     case '_': case "'":
-      return !(endsInWord(previous) && startsWithWord(next));
+      // A vowel mark right after it doesn't make it part of the word.
+      return !(endsInWord(previous) && startsWithWord(next) && !/^\p{M}/u.test(next));
     case '~': case '^':
       return hasScriptMark(parts, i);
     case '<':
@@ -119,8 +124,22 @@ function hasScriptMark(parts: Piece[], i: number): boolean {
 /** Quirks of Quarto 2 that depend on what is two parts away: `a_b@c` and `a'b@c` aren't addresses, and `- @key` is read as `-@key`. */
 function isMisread(mark: string, parts: Piece[], i: number): boolean {
   if (mark === '@') return /^[_']$/.test(parts[i - 2]?.source ?? '') && endsInWord(parts[i - 1]!.source);
-  const beyond = parts[i + 2];
-  return mark === '-' && isBlank(parts[i + 1]) && beyond?.protected === true && beyond.source.startsWith('@');
+  if (mark !== '-') return false;
+  let beyond = i + 1;
+  while (isBlank(parts[beyond])) beyond += 1;
+  return beyond > i + 1 && parts[beyond]?.source.startsWith('@') === true;
+}
+
+/** Quarto 2 takes a span after a citation and a space for its locator, but not one on the next line. */
+function partCitations(parts: Piece[], ending: string): void {
+  for (let i = parts.length - 1; i > 1; i -= 1) {
+    let start = i;
+    while (isBlank(parts[start - 1])) start -= 1;
+    const [cited, span] = [parts[start - 1], parts[i]!];
+    if (start === i || span.settled || !span.protected || !/^\[[^]*\}$/.test(span.source) || !cited?.protected || !isCitation(cited.source)) continue;
+    parts.splice(start, i - start, { text: '\n', source: ending, protected: false });
+    i = start;
+  }
 }
 
 /**
@@ -177,10 +196,10 @@ function repair(parts: Piece[], read: Construct[]): boolean {
 }
 
 /** Escapes a line start that would open a heading, a list, a quote or another block. */
-function escapeLineStarts(parts: Piece[]): void {
+function escapeLineStarts(parts: Piece[], phrase: boolean): void {
   for (let i = 0; i < parts.length; i += 1) {
     const first = i === 0;
-    if (!startsLine(parts[i - 1])) continue;
+    if (!startsLine(parts[i - 1]) || (first && phrase)) continue;
     let end = i;
     while (end < parts.length && !isLineEnd(parts[end]) && !isHardBreak(parts[end])) end += 1;
     let start = i;
