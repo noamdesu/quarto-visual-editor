@@ -58,6 +58,8 @@ Typst-native citations are deferred until upstream Typst support for CSL-JSON sh
 
 ## Inline trigger and locator flow
 
+**Amendment 2 (approved by Noam Sellam, 2027-01-02):** the picker also opens with `[[`, which is the trigger the app teaches, and with `\\`. Wherever a criterion says `[@`, all three apply. The file still holds the standard form. Reasons are in `docs/adr/0001-writers-never-need-markdown.md`.
+
 Target: insert "(Said 1978, 45)" in **9 keystrokes or fewer, with no modal dialog, and focus never leaving the line**. This is blocking (CIT-01, CIT-03).
 
 - CIT-01.AC1: Typing [@ followed by smi shows a dropdown containing library entries whose author or title matches 'smi' within 150 ms on a 10,000-entry library; the same parenthetical picker opens when the user presses Shift+Cmd/Ctrl+F8. Selecting the Smith fixture and pressing Enter again completes [@smith2020].

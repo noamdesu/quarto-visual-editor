@@ -43,6 +43,36 @@ Supporting rules from the plan:
 - Launch Quarto with an argument list, an explicit working directory, and no shell. Restrict Tauri capabilities to the commands and files the app needs.
 - For HIGH diff-risk items, keep golden diffs that show only the intended source ranges changed.
 
+## Amendment 3: visual documents first, every platform (2027-01-02)
+
+Approved by Noam Sellam. Where the text below disagrees, this wins. The reasons are in `docs/adr/`.
+
+**Platforms.** Linux, macOS and Windows, not Linux alone. All three block a milestone from M1b on, and a check that needs a real window is done on each. Windows is checked in a virtual machine.
+
+**New milestone M1b, between M1 and M2a: visual documents.** Markdown never appears on screen unless the writer asks to see it.
+
+- Headings, lists, quotes, bold, italics and links are shown and edited as formatted text. This brings forward the parts of M3 and M5 that it needs.
+- Each of these blocks takes its direction from its own text, and the direction buttons work on it.
+- Tables, footnotes, callouts, images and equations appear formatted but locked until their own milestone, with a Show source button. Anything broken or unknown appears as a plain notice with the same button.
+- Code cells show their code without the fences.
+- The front matter appears as a Document settings card. It holds the language, which can also be changed when the document already sets one, and the direction of the whole document: Auto, Right-to-left or Left-to-right.
+- On macOS, Cmd+Q asks about unsaved changes, and files opened from Finder arrive.
+- The app, its checks and the real-window tests run on Windows and macOS as they do on Linux.
+
+**Changes to M2a.**
+
+- The picker opens with `[[` or `\\` (Amendment 2 in citation-model.md). It works wherever text is edited visually, and never in code, math, the document settings or shown source.
+- A citation shows as "(Smith 2020)", or "(smith2020?)" when its source isn't in the library. Formatting by citation style stays in M2b.
+- A bare number typed after choosing a source becomes a page: `45` is saved as `p. 45`. Anything else typed there is kept as typed. The rest of CIT-03 stays in M2b.
+- No sample sources ship with the app; they exist only in tests. Writers import CSL-JSON, such as Zotero exports, into a library that the app keeps in its data folder. This brings forward from M4 the saved library, the generated citekeys and a basic CSL-JSON import. RIS, BibTeX, duplicates and editing sources stay in M4.
+- A generated bibliography is recognised by its name and exact form (ADR 0002). A source in it that the library doesn't have is kept.
+- In a project, every saved `.qmd` is read on each save, so that the shared bibliography keeps what the other documents cite.
+- If a document already has a bibliography, the app asks once, at the first citation, and adds the generated one beside it. If the writer declines, the citation isn't inserted.
+- Citing works in an untitled document. Its bibliography is created at the first save.
+- Save As gives a standalone copy its own bibliography and leaves the original's alone. In a project both use the shared one.
+
+**M1 choices accepted as built.** Each selected paragraph gets a direction wrapper of its own. Saving doesn't ask when the file on disk already matches. The question about unsaved changes on closing belongs to M1. Which files count as the writer's own is decided before M2b.
+
 ## Milestone order and overview
 
 Order: M0 → M1 → M2a → M2b (first shippable) → M3 → M4 → M5 → M5L → M6 → M7 → M8 → M9 → M10.
