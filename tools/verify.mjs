@@ -39,8 +39,8 @@ try {
 const LOG = `.verify/${lanes === full ? 'verify' : 'check'}.log`;
 mkdirSync('.verify', { recursive: true });
 writeFileSync(LOG, '');
-/** How much of a failed step's output is shown. */
-const SHOWN_LINES = 40;
+/** How much of a failed step's output is shown. On GitHub all of it, because the log can't be reached there. */
+const SHOWN_LINES = process.env.CI ? Infinity : 40;
 
 const failures = [];
 function step(lane, command) {
