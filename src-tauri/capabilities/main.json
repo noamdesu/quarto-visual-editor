@@ -12,6 +12,8 @@
     "allow-settings-set-quarto-path",
     "allow-window-close",
     "allow-window-open",
-    "allow-window-ready"
+    "allow-window-quit",
+    "allow-window-ready",
+    "allow-window-text-menu"
   ]
 }

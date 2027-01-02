@@ -1,11 +1,13 @@
-// The single verification command. `--quick` is what runs before each commit. Independent checks run side by side; steps
-// within a lane depend on each other or share the Cargo build lock.
+// The single verification command. `--quick` is what runs before each commit, `--desktop` only the real-window test.
+// Independent checks run side by side; steps within a lane depend on each other or share the Cargo build lock.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { programs } from './toolchain.mjs';
 
-// The real-desktop run reads /proc and closes windows through X11.
-const desktop = process.platform === 'linux';
+/** What the real-desktop test controls the app with. macOS needs no program for it. */
+const drivers = { linux: ['tauriDriver'], win32: ['edgeDriver'] }[process.platform] ?? [];
+// First without the feature `desktop-test`, as releases are: nothing may control that one. Then with it.
+const desktop = ['npx tauri build --debug --no-bundle', 'node tests/desktop/uncontrolled.mjs', 'npm run -s test:desktop'];
 const quick = {
   css: ['npm run -s lint:css'],
   types: ['npx tsc --noEmit'],
@@ -21,22 +23,23 @@ const full = {
     'npm run -s build',
     [
       'npx playwright test --reporter=dot',
-      ['cargo fmt --all --check', 'cargo clippy --workspace --all-targets --locked -- -D warnings', 'cargo test --workspace --locked --quiet',
-        'npx tauri build --debug --no-bundle', ...(desktop ? ['npm run -s test:desktop'] : [])],
+      ['cargo fmt --all --check', 'cargo clippy --workspace --all-targets --locked -- -D warnings',
+        'cargo clippy --package quarto-visual-editor --features desktop-test --locked -- -D warnings', 'cargo test --workspace --locked --quiet',
+        ...desktop],
     ],
   ],
 };
 
-const lanes = process.argv.includes('--quick') ? quick : full;
+const lanes = process.argv.includes('--quick') ? quick : process.argv.includes('--desktop') ? { app: desktop } : full;
 try {
-  programs('quarto', 'pandoc', 'typst', ...(lanes === full ? ['poppler'] : []), ...(lanes === full && desktop ? ['tauriDriver'] : []));
+  programs('quarto', 'pandoc', 'typst', ...(lanes === full ? ['poppler'] : []), ...(lanes === quick ? [] : drivers));
 } catch (error) {
   console.error(error.message);
   process.exit(1);
 }
 
 /** Everything the steps print goes here. The terminal gets a summary, whose last line is the result, so a pipe can't hide a failure. */
-const LOG = `.verify/${lanes === full ? 'verify' : 'check'}.log`;
+const LOG = `.verify/${lanes === quick ? 'check' : 'verify'}.log`;
 mkdirSync('.verify', { recursive: true });
 writeFileSync(LOG, '');
 /** How much of a failed step's output is shown. On GitHub all of it, because the log can't be reached there. */
@@ -77,13 +80,15 @@ async function sequence(lane, steps) {
 await Promise.all(Object.entries(lanes).map(([lane, steps]) => sequence(lane, steps)));
 if (lanes === full) {
   const left = [
-    ...(desktop ? [] : ['the real-desktop test, which needs Linux']),
+    "the system's own file dialogs, which the real-desktop test answers for (see docs/verification/by-hand.md)",
+    "keys from a real keyboard, the right-click menu and the file manager's Open With (see docs/verification/by-hand.md)",
     ...(process.platform === 'linux' ? [] : ['the Rust tests of another program writing during a save, which only Linux can catch']),
     ...(process.platform === 'win32' ? ['the Rust tests of Unix permissions, links, file size limits and names that are not Unicode'] : ['the code only Windows uses']),
     ...(process.env.QVE_QUARTO1 ? [] : ['the comparison with Quarto 1, because QVE_QUARTO1 is not set']),
   ];
   console.log(`\n${left.map((what) => `NOT RUN: ${what}.`).join('\n')}`);
 }
+if (lanes !== full && lanes !== quick) console.log('\nNOT RUN: everything but the real-window test.');
 console.log(`\nAll output: ${LOG}`);
 console.log(failures.length ? `FAILED: ${failures.join('; ')}` : 'Everything passed.');
 process.exit(failures.length ? 1 : 0);

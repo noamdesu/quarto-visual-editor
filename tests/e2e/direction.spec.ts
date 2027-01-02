@@ -213,7 +213,7 @@ for (const [language, word, other, [rtlKey, ltrKey]] of [
     await page.keyboard.type('!');
     await expect(paragraph(page)).toHaveText(`Smith! ${word}`);
     await page.keyboard.press('Backspace');
-    await press(page, 'KeyA', ltrKey, { ctrlKey: false, metaKey: true, shiftKey: true });
+    await press(page, 'KeyA', ltrKey, { shiftKey: true });
     await expect(paragraph(page)).toHaveCSS('direction', 'ltr');
     await pressed(page, 'Left-to-right');
     await control(page, 'Auto').click();

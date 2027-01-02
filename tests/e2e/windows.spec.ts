@@ -67,14 +67,6 @@ for (const { language, path, name, text, word, typed } of cases) {
     expect(await calls(page)).toEqual([]);
   });
 
-  test(`the webview's menu, whose Reload would lose the edits, opens only where text can be typed: ${language}`, async ({ page }) => {
-    await show(page);
-    await edit(page);
-    const opens = (selector: string) => page.locator(selector).first().evaluate((element) =>
-      element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
-    expect(await Promise.all(['.ProseMirror p', 'main', 'header', '#message', 'body'].map(opens))).toEqual([true, false, false, false, false]);
-  });
-
   test(`discarding closes without saving: ${language}`, async ({ page }) => {
     await show(page);
     await edit(page);

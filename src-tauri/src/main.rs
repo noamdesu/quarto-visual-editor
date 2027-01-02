@@ -1,9 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(feature = "desktop-test")]
+mod desktop_test;
+mod menu;
+mod quit;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use qve_core::document::from_command_line;
 use qve_core::tools::{self, Context};
@@ -17,7 +22,7 @@ struct Windows(Mutex<HashMap<String, WindowState>>);
 
 #[derive(Default)]
 struct WindowState {
-    /// The document from the command line that this window was opened for, until it asks. Or why there is none.
+    /// The document from the command line or the file manager that this window was opened for, until it asks. Or why there is none.
     first: Option<Result<String, String>>,
     /// The files the user chose in this window. It can save and read again only these.
     chosen: HashSet<String>,
@@ -168,20 +173,85 @@ async fn window_open(app: AppHandle) -> Result<(), String> {
     new_window(&app, None).map_err(|e| e.to_string())
 }
 
+/// What the page says to `quit-requested`.
+#[tauri::command]
+async fn window_quit(window: WebviewWindow, answer: quit::Answer) {
+    quit::answer(&window, answer);
+}
+
+#[tauri::command]
+async fn window_text_menu(window: WebviewWindow) -> Result<(), String> {
+    let menu = window.state::<menu::TextMenu>();
+    window.popup_menu(&menu.0).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn window_close(window: WebviewWindow) -> Result<(), String> {
     window.destroy().map_err(|e| e.to_string())
 }
 
-/// A window like the first one, with a label of its own that capabilities/main.json covers.
+/// Opens a window with a label of its own that capabilities/main.json covers. The first is `main`.
 fn new_window(app: &AppHandle, first: Option<Result<String, String>>) -> tauri::Result<()> {
-    static OPENED: AtomicU32 = AtomicU32::new(2);
+    static OPENED: AtomicU32 = AtomicU32::new(1);
     let mut config = app.config().app.windows[0].clone();
-    config.label = format!("main-{}", OPENED.fetch_add(1, Ordering::Relaxed));
+    match OPENED.fetch_add(1, Ordering::Relaxed) {
+        1 => {}
+        number => config.label = format!("main-{number}"),
+    }
     let windows = app.state::<Windows>();
     windows.with(&config.label, |state| state.first = first);
-    WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    let may_navigate = tauri::is_dev();
+    #[cfg(feature = "desktop-test")]
+    let may_navigate = may_navigate || desktop_test::may_navigate();
+    let loaded = AtomicBool::new(false);
+    let window = WebviewWindowBuilder::from_config(app, &config)?
+        // The page is loaded once. Reloading it, or opening a dropped file or a link in its place, would lose the
+        // document. Vite reloads it during development.
+        .on_navigation(move |url| {
+            // An engine may start from an empty page.
+            let starts = url.scheme() == "about";
+            may_navigate || !loaded.fetch_or(!starts, Ordering::Relaxed)
+        });
+    #[cfg(not(target_os = "macos"))]
+    let window = window.menu(menu::bar(app, Some(&config.label))?);
+    window.build()?;
+    // Another app may keep the focus from it.
+    menu::focused(app, &config.label);
     Ok(())
+}
+
+/// Opens files from Finder, each in a window of its own. macOS names them in an event, also when they start the app:
+/// then it comes before `setup`, which opens their windows.
+#[cfg(target_os = "macos")]
+fn open_files(app: &AppHandle, urls: Vec<tauri::Url>) {
+    let files = urls
+        .into_iter()
+        .filter_map(|url| url.to_file_path().ok())
+        .map(|path| from_command_line(Path::new("/"), path.as_os_str()));
+    let early = app.state::<Early>();
+    if let Some(early) = &mut *early.0.lock().unwrap() {
+        return early.extend(files);
+    }
+    // Tauri warns that building a window in an event's own callback can deadlock.
+    let (app, files) = (app.clone(), files.collect::<Vec<_>>());
+    std::thread::spawn(move || {
+        for file in files {
+            if let Err(error) = new_window(&app, Some(file)) {
+                eprintln!("could not open a window: {error}");
+            }
+        }
+    });
+}
+
+/// The files that started the app, until `setup` opens them.
+struct Early(Mutex<Option<Vec<Result<String, String>>>>);
+
+/// Sends the page an event.
+fn tell(window: &WebviewWindow, event: &str, detail: impl Into<Value>) -> tauri::Result<()> {
+    let detail = detail.into();
+    window.eval(format!(
+        "window.dispatchEvent(new CustomEvent('{event}', {{ detail: {detail} }}))"
+    ))
 }
 
 /// Leaves closing to the window once it can ask about unsaved changes. It answers with `window_close`.
@@ -190,15 +260,16 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             let page = window.get_webview_window(window.label());
-            let tell = "window.dispatchEvent(new Event('close-requested'))";
             if windows.with(window.label(), |state| state.asks)
-                && page.is_some_and(|page| page.eval(tell).is_ok())
+                && page.is_some_and(|page| tell(&page, "close-requested", Value::Null).is_ok())
             {
                 api.prevent_close();
             }
         }
+        WindowEvent::Focused(true) => menu::focused(window.app_handle(), window.label()),
         WindowEvent::Destroyed => {
             windows.0.lock().unwrap().remove(window.label());
+            quit::done_with(window.app_handle(), window.label());
         }
         _ => {}
     }
@@ -220,12 +291,9 @@ fn choose(window: &WebviewWindow, purpose: Purpose) -> Result<Option<String>, St
 }
 
 fn choose_path(window: &WebviewWindow, purpose: Purpose) -> Result<Option<PathBuf>, String> {
-    // The desktop test can't drive the system's dialog, so a debug build reads the choice
-    // from the file this variable names. Release builds don't contain this.
-    #[cfg(debug_assertions)]
-    if let Some(answer) = std::env::var_os("QVE_TEST_CHOICE") {
-        let path = std::fs::read_to_string(answer).map_err(|e| e.to_string())?;
-        return Ok((!path.is_empty()).then(|| path.into()));
+    #[cfg(feature = "desktop-test")]
+    if let Some(choice) = desktop_test::choice() {
+        return choice;
     }
     let dialog = window
         .dialog()
@@ -251,25 +319,65 @@ fn choose_path(window: &WebviewWindow, purpose: Purpose) -> Result<Option<PathBu
         .transpose()
 }
 
+/// Any program could start the app with these set, and would then control its windows. Tauri reads the
+/// first on Linux, also in release builds, and WebView2 the second on Windows.
+#[cfg(not(feature = "desktop-test"))]
+fn refuse_control() {
+    for name in [
+        "TAURI_WEBVIEW_AUTOMATION",
+        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+    ] {
+        // SAFETY: nothing else has started yet, so no other thread reads the environment.
+        unsafe { std::env::remove_var(name) };
+    }
+}
+
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    #[cfg(not(feature = "desktop-test"))]
+    refuse_control();
+    let context = tauri::generate_context!();
+    #[cfg(feature = "desktop-test")]
+    let context = desktop_test::with_browser_arguments(context);
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(feature = "desktop-test")]
+    let builder = desktop_test::attach(builder);
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(|app| menu::bar(app, None));
+    let app = builder
+        .manage(Windows::default())
+        .manage(quit::Quitting::default())
+        .manage(menu::LastFocused::default())
+        .manage(Early(Mutex::new(Some(Vec::new()))))
+        .on_menu_event(menu::on_event)
         .setup(|app| {
             let paths = app.path();
-            app.manage(Windows::default());
+            let (data, config) = (paths.app_data_dir()?, paths.app_config_dir()?);
+            #[cfg(feature = "desktop-test")]
+            let (data, config) = desktop_test::folders().unwrap_or((data, config));
+            app.manage(menu::TextMenu::new(app.handle())?);
             app.manage(Context {
-                saved_files: Some(paths.app_data_dir()?.join("saved-files.json")),
-                settings_file: paths.app_config_dir()?.join("settings.json"),
+                saved_files: Some(data.join("saved-files.json")),
+                settings_file: config.join("settings.json"),
                 fonts_dir: paths.resource_dir()?.join("resources/fonts"),
             });
-            // Every argument is a file. The first opens in the window that is there already.
+            #[cfg(target_os = "macos")]
+            quit::macos::listen(app.handle());
+            // Every argument is a file, and each opens in a window of its own. Without any there is an empty one.
             let folder = std::env::current_dir().unwrap_or_default();
-            let mut files = std::env::args_os()
-                .skip(1)
-                .map(|arg| from_command_line(&folder, &arg));
-            let first = files.next();
-            app.state::<Windows>()
-                .with("main", |state| state.first = first);
+            let named = std::env::args_os().skip(1);
+            let mut files: Vec<_> = named.map(|arg| from_command_line(&folder, &arg)).collect();
+            files.extend(
+                app.state::<Early>()
+                    .0
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .into_iter()
+                    .flatten(),
+            );
+            if files.is_empty() {
+                new_window(app.handle(), None)?;
+            }
             for file in files {
                 new_window(app.handle(), Some(file))?;
             }
@@ -285,8 +393,16 @@ fn main() {
             settings_set_quarto_path,
             window_close,
             window_open,
-            window_ready
+            window_quit,
+            window_ready,
+            window_text_menu
         ])
-        .run(tauri::generate_context!())
+        .build(context)
         .expect("could not start the application");
+    app.run(|_app, _event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = _event {
+            open_files(_app, urls);
+        }
+    });
 }

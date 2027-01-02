@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-window-text-menu"
+description = "Enables the window_text_menu command without any pre-configured scope."
+commands.allow = ["window_text_menu"]
+
+[[permission]]
+identifier = "deny-window-text-menu"
+description = "Denies the window_text_menu command without any pre-configured scope."
+commands.deny = ["window_text_menu"]

@@ -22,6 +22,7 @@ const PROGRAMS = {
   // Known by this one: Git for Windows has a `pdftotext` of its own, and puts it first on PATH in a hook.
   poppler: { command: 'pdffonts' },
   tauriDriver: { command: process.env.TAURI_DRIVER || 'tauri-driver', set: 'TAURI_DRIVER to tauri-driver' },
+  edgeDriver: { command: process.env.EDGE_DRIVER || 'msedgedriver', set: 'EDGE_DRIVER to msedgedriver' },
 };
 
 function isProgram(path) {
