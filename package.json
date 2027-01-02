@@ -18,7 +18,8 @@
     "licenses": "node tools/license-scan.mjs",
     "lint:css": "stylelint \"src/**/*.css\"",
     "check": "node tools/verify.mjs --quick",
-    "verify": "node tools/verify.mjs"
+    "verify": "node tools/verify.mjs",
+    "github": "node tools/github.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

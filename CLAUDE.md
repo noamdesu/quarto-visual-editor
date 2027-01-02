@@ -8,7 +8,7 @@ GitHub then answers only for what this machine can't run, which `verify` lists a
 
 Batch tickets: they share one branch, with a commit or more for each, and one **draft** pull request, whose pushes start no run. Mark it ready (`gh pr ready`) once the last ticket of the batch is green here. That starts the run for all of them.
 
-Ask for a run in mid-batch (`gh workflow run verify.yml --ref <branch>`) only when a ticket changes what this machine can't run, such as code only Windows uses, and later tickets build on it.
+Ask for a run in mid-batch (`npm run github`, with `-- --only windows` or `-- --desktop` to narrow it) only when a ticket changes what this machine can't run, such as code only Windows uses, and later tickets build on it.
 
 ## Agent skills
 

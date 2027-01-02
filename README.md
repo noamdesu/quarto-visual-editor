@@ -56,6 +56,7 @@ The commands work from PowerShell and the Command Prompt, which knows only doubl
 - `npm run tauri dev` starts the app.
 - `npm run verify` runs every check: licenses, lint, unit, browser, Rust, render and real-desktop tests. It runs before each push. The last line says whether it passed, and everything the checks print is in `.verify/verify.log`.
 - `npm run test:desktop` builds the app and drives its real window: WebKitGTK on a virtual display on Linux, WebView2 on Windows, WKWebView on macOS. On macOS and Windows the window opens on your screen, and you can go on working. It answers for the system's file dialogs, so those are checked by hand: see [docs/verification/by-hand.md](docs/verification/by-hand.md).
+- `npm run github` runs GitHub's check on the pushed commit, waits, and shows what failed. `-- --only windows` or `-- --only linux` runs one system, and `-- --desktop` only the real-window test.
 - `npm run check` runs the quick ones: types, lint, formatting and unit tests. It runs before each commit.
 - `npm run test:fuzz` makes 2,000 random edits and asks Quarto 2 whether the saved files say what the editor showed.
 - `npm run -s quarto-read -- 'צה"ל'` shows how Quarto 2 reads a piece of Markdown. It is stricter than Pandoc. With `--outline` it shows what holds what, on one line. [docs/agents/quarto-2.md](docs/agents/quarto-2.md) lists the surprises.

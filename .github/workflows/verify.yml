@@ -7,7 +7,15 @@ on:
   # Other branches can use only the caches that main saved.
   push:
     branches: [main]
+  # `npm run github` starts these.
   workflow_dispatch:
+    inputs:
+      system:
+        type: choice
+        options: [all, linux, windows]
+      desktop:
+        description: Only the real-window test
+        type: boolean
 permissions:
   contents: read
 env:
@@ -15,12 +23,13 @@ env:
   PANDOC: '3.15'
   TYPST: 0.15.1
 concurrency:
-  group: verify-${{ github.ref }}
+  # By event too: a push to a draft starts a run that skips everything, and would cancel one started by hand.
+  group: verify-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   linux:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && inputs.system != 'windows' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # The system M0 and M1 were checked on. The app uses its WebKitGTK.
@@ -48,6 +57,7 @@ jobs:
 
       # Fedora 44 has everything rmarkdown needs, but not rmarkdown.
       - name: Install rmarkdown
+        if: ${{ !inputs.desktop }}
         run: |
           Rscript -e 'install.packages("rmarkdown", repos = "https://cloud.r-project.org")'
           Rscript -e 'cat(as.character(packageVersion("rmarkdown")), "\n")'
@@ -80,13 +90,14 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - run: npm ci
-      - run: npx playwright install chromium
+      - if: ${{ !inputs.desktop }}
+        run: npx playwright install chromium
       # Not as root, who can write to read-only files.
       - name: Verify
         run: |
           useradd --create-home writer
           chown -R writer "$GITHUB_WORKSPACE" "$HOME"
-          runuser -u writer -- env HOME="$HOME" npm run verify
+          runuser -u writer -- env HOME="$HOME" npm run verify ${{ inputs.desktop && '-- --desktop' || '' }}
 
       # Also after a failure, so that the next run is quicker.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -99,7 +110,7 @@ jobs:
           key: fedora44-${{ hashFiles('Cargo.lock') }}
 
   windows:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && inputs.system != 'linux' }}
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -151,19 +162,25 @@ jobs:
           "WebView2 and its driver: $version"
 
       - name: Install the R packages
+        if: ${{ !inputs.desktop }}
         run: |
           Rscript -e "install.packages(c('knitr', 'rmarkdown'), repos = 'https://cloud.r-project.org')"
           Rscript -e "cat(as.character(packageVersion('rmarkdown')))"
 
       - run: npm ci
-      - run: npx playwright install chromium
+      - if: ${{ !inputs.desktop }}
+        run: npx playwright install chromium
       # Through git, as a commit and a push start them.
       - name: Check, as before a commit
+        if: ${{ !inputs.desktop }}
         run: git hook run pre-commit
       # Also after a failure, so that one run shows everything that is wrong.
       - name: Verify, as before a push
-        if: success() || failure()
+        if: ${{ (success() || failure()) && !inputs.desktop }}
         run: git hook run pre-push
+      - name: Only the real-window test
+        if: ${{ inputs.desktop }}
+        run: npm run verify -- --desktop
 
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always()
