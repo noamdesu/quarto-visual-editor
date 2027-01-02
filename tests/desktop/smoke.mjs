@@ -30,7 +30,7 @@ symlinkSync(real(found.quarto), quarto);
 for (const name of [found.pandoc, found.typst]) symlinkSync(real(name), join(beside, name));
 
 const choice = join(home, 'choice');
-const driver = spawn('xvfb-run', ['-a', found.tauriDriver, '--port', `${PORT}`], {
+const driver = spawn('xvfb-run', ['-a', real(found.tauriDriver), '--port', `${PORT}`], {
   // A private config folder, a PATH with Pandoc and Typst but no Quarto, and X11 only: on a Wayland desktop
   // the window would otherwise open there instead of on the virtual display.
   env: {
@@ -40,7 +40,8 @@ const driver = spawn('xvfb-run', ['-a', found.tauriDriver, '--port', `${PORT}`],
   },
   // Paths on the app's command line start here.
   cwd: home,
-  stdio: ['ignore', 'ignore', 'inherit'],
+  // xvfb-run puts the driver's errors on its standard output.
+  stdio: ['ignore', 'inherit', 'inherit'],
   detached: true,
 });
 
@@ -441,6 +442,8 @@ try {
   }, ['מחקר א/פרק א.qmd', join('מחקר א', '..', 'بحث ١', 'فصل١.qmd'), 'אין/غائب.qmd']);
   console.log('desktop smoke test passed on WebKitGTK');
 } finally {
-  process.kill(-driver.pid);
+  try {
+    process.kill(-driver.pid);
+  } catch { /* It ended by itself, and what went wrong is thrown already. */ }
   rmSync(home, { recursive: true, force: true });
 }
