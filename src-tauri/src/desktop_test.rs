@@ -151,6 +151,7 @@ mod macos {
             NSApplication::sharedApplication(main).sendEvent(&event);
         }
     }
+
     /// Chooses an item as a click on it does, by the titles that lead to it.
     fn choose(main: MainThreadMarker, titles: &[&str]) {
         let mut menu: Option<Retained<NSMenu>> = NSApplication::sharedApplication(main).mainMenu();

@@ -3,7 +3,7 @@
 use tauri::menu::{
     AboutMetadata, Menu, MenuBuilder, MenuEvent, MenuItem, MenuItemBuilder, SubmenuBuilder,
 };
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
 /// Cut, Copy, Paste and Select All, for a right click in text. Kept, because Linux shows it only while it exists.
 pub struct TextMenu(pub Menu<Wry>);
@@ -112,7 +112,12 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         None => {
             let mut windows = app.webview_windows().into_values();
             let window = windows.find(|window| window.is_focused().unwrap_or(false));
-            (id, window)
+            // All of them may be minimised. The commands that start something still work then.
+            let starts = ["new", "new-window", "open"].contains(&id);
+            (
+                id,
+                window.or_else(|| starts.then(|| uncover(app)).flatten()),
+            )
         }
     };
     if command == "quit" {
@@ -122,8 +127,12 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     // A window that is gone by now needs no command.
     let _ = match command {
         "close" => window.close(),
-        _ => window.eval(format!(
-            "window.dispatchEvent(new CustomEvent('menu', {{ detail: '{command}' }}))"
-        )),
+        _ => crate::tell(&window, "menu", command),
     };
+}
+
+fn uncover(app: &AppHandle) -> Option<WebviewWindow> {
+    let (label, window) = app.webview_windows().into_iter().next()?;
+    crate::quit::show(app, &label);
+    Some(window)
 }

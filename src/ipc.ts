@@ -80,7 +80,8 @@ export const openWindow = () => invoke<null>('window_open');
 /** Closes this window without asking. */
 export const closeWindow = () => invoke<null>('window_close');
 /**
- * Answers `quit-requested`. `asking`: this window has a question for the user first, and its answer follows.
+ * Answers `quit-requested`. `asking`: this window has a question for the user first, or something to finish, and its
+ * answer follows.
  * `ready`: nothing here would be lost. `stay`: the app goes on.
  */
 export const answerQuit = (answer: 'asking' | 'ready' | 'stay') => invoke<null>('window_quit', { answer });

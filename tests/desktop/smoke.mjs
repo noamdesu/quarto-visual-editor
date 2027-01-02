@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { programs } from '../../tools/toolchain.mjs';
-import { ENGINE, KEYS, control, remove, until } from './driver.mjs';
+import { ENGINE, KEYS, callFrom, control, remove, until } from './driver.mjs';
 
 const found = programs('quarto', 'pandoc', 'typst');
 // As the system itself names it: macOS has a link on the way there, and Windows may shorten it.
@@ -367,10 +367,7 @@ try {
       await type(typed);
       await until('the typing', async () => (await text('p[data-kind=paragraph]')).includes(word + typed));
     };
-    const refused = async (command, args) => {
-      await js('window.refused = undefined; window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then(() => { window.refused = "done" }, (e) => { window.refused = String(e) })', command, args);
-      return until('an answer', () => js('return window.refused'));
-    };
+    const refused = (command, args) => callFrom(js, command, args);
     const missing = await find('the missing file', async () => (await text('#error')).startsWith(join(home, 'אין', 'غائب.qmd')));
     for (const one of cases) one.window = await find(one.path, () => shows(one));
     assert.equal((await handles()).length, 3);

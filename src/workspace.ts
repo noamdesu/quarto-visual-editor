@@ -279,6 +279,8 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
   /** Says whether the app may quit. The window stays: another one may still keep the app. */
   async function quit(attempt: number): Promise<void> {
     if (isAsking()) return void await answerQuit('stay');
+    // The user can change other windows until this one is done.
+    if (busy) await answerQuit('asking');
     await runNext(async () => {
       if (quitting?.attempt !== attempt) {
         quitting = { attempt, reasonToStay: leaving('quitting', () => file, saveFile, () => answerQuit('asking')) };

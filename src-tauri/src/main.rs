@@ -244,22 +244,29 @@ fn open_files(app: &AppHandle, urls: Vec<tauri::Url>) {
 /// The files that started the app, until `setup` opens them.
 struct Early(Mutex<Option<Vec<Result<String, String>>>>);
 
+/// Sends the page an event.
+fn tell(window: &WebviewWindow, event: &str, detail: impl Into<Value>) -> tauri::Result<()> {
+    let detail = detail.into();
+    window.eval(format!(
+        "window.dispatchEvent(new CustomEvent('{event}', {{ detail: {detail} }}))"
+    ))
+}
+
 /// Leaves closing to the window once it can ask about unsaved changes. It answers with `window_close`.
 fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     let windows = window.state::<Windows>();
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             let page = window.get_webview_window(window.label());
-            let tell = "window.dispatchEvent(new Event('close-requested'))";
             if windows.with(window.label(), |state| state.asks)
-                && page.is_some_and(|page| page.eval(tell).is_ok())
+                && page.is_some_and(|page| tell(&page, "close-requested", Value::Null).is_ok())
             {
                 api.prevent_close();
             }
         }
         WindowEvent::Destroyed => {
             windows.0.lock().unwrap().remove(window.label());
-            quit::closed(window.app_handle(), window.label());
+            quit::done_with(window.app_handle(), window.label());
         }
         _ => {}
     }

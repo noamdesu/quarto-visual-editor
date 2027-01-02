@@ -11,4 +11,4 @@
 7. Right-click in the text and in an empty part of the window. In text there is Cut, Copy, Paste and Select All, and they work. Elsewhere there is nothing.
 8. With the Hebrew or Arabic layout on, use New, Save, Undo and Quit from the keyboard, and look through the menus.
 9. Press F5 and Ctrl+R (Cmd+R), zoom with Ctrl and + or the wheel (Cmd and +), pinch on a touchpad, and drop a file on the window. Nothing happens. Above all on Windows: the test's keys don't reach WebView2's own shortcuts.
-10. On macOS, with unsaved changes in two windows, choose Quit in the Dock, and cancel in the second. Both are still open.
+10. On macOS, with unsaved changes in two windows, choose Quit in the Dock, and cancel in the second. Both are still open. Then minimise every window: New Window in the menu still works.

@@ -1,7 +1,7 @@
 //! Lists the windows of a running app, one id a line. With an id, asks that window to close, as its
 //! title bar does. With more, uses the window's menu: on Windows an item, named by the titles that lead to it, and on
 //! Linux one of its shortcuts, which real key events bring to the menu before the page sees them.
-//! Usage: close-window <process id> [<window id> [Ctrl+<key> | <menu> <item>]]
+//! Usage: native-window <process id> [<window id> [Ctrl+<key> | <menu> <item>]]
 //!
 //! Linux doesn't need the process: the app's virtual display, which DISPLAY and XAUTHORITY name, has only that app,
 //! and no window manager to ask instead.

@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use serde::Deserialize;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-use crate::Windows;
+use crate::{Windows, tell};
 
 #[derive(Default)]
 pub struct Quitting(Mutex<State>);
@@ -17,7 +17,8 @@ struct State {
     attempt: u32,
     /// While the app is quitting: the windows that haven't agreed yet. The last one is being asked.
     left: Option<Vec<String>>,
-    /// A window had a question for the user, who could change the others meanwhile. So all are asked once more.
+    /// A window had a question for the user, or something to finish. The user could change the others meanwhile, so
+    /// all are asked once more.
     asked: bool,
 }
 
@@ -58,7 +59,7 @@ fn windows(app: &AppHandle) -> Vec<String> {
     labels
 }
 
-fn show(app: &AppHandle, label: &str) {
+pub fn show(app: &AppHandle, label: &str) {
     if let Some(window) = app.get_webview_window(label) {
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -82,19 +83,16 @@ fn ask_next(app: &AppHandle) {
         let Some(label) = label else {
             return finish(app, true);
         };
-        let ask = format!(
-            "window.dispatchEvent(new CustomEvent('quit-requested', {{ detail: {attempt} }}))"
-        );
         let window = app.get_webview_window(&label);
-        if window.is_some_and(|window| window.eval(ask).is_ok()) {
+        if window.is_some_and(|window| tell(&window, "quit-requested", attempt).is_ok()) {
             return;
         }
-        agreed(&quitting, &label);
+        take_off(&quitting, &label);
     }
 }
 
 /// Takes a window off the list. False if it wasn't the one being asked.
-fn agreed(quitting: &Quitting, label: &str) -> bool {
+fn take_off(quitting: &Quitting, label: &str) -> bool {
     let mut state = quitting.0.lock().unwrap();
     let Some(left) = &mut state.left else {
         return false;
@@ -118,7 +116,7 @@ pub fn answer(window: &WebviewWindow, answer: Answer) {
     }
     match answer {
         Answer::Asking => show(app, label),
-        Answer::Ready => closed(app, label),
+        Answer::Ready => done_with(app, label),
         Answer::Stay => {
             show(app, label);
             finish(app, false);
@@ -126,9 +124,9 @@ pub fn answer(window: &WebviewWindow, answer: Answer) {
     }
 }
 
-/// A window that is gone has nothing to lose either.
-pub fn closed(app: &AppHandle, label: &str) {
-    if agreed(&app.state::<Quitting>(), label) {
+/// Goes on without a window: it agreed, or it is gone.
+pub fn done_with(app: &AppHandle, label: &str) {
+    if take_off(&app.state::<Quitting>(), label) {
         ask_next(app);
     }
 }
@@ -154,6 +152,12 @@ pub mod macos {
     use objc2_app_kit::{NSApplication, NSApplicationTerminateReply};
     use tauri::AppHandle;
 
+    type ShouldTerminate = unsafe extern "C-unwind" fn(
+        *mut AnyObject,
+        Sel,
+        *mut AnyObject,
+    ) -> NSApplicationTerminateReply;
+
     static APP: OnceLock<AppHandle> = OnceLock::new();
 
     pub fn listen(app: &AppHandle) {
@@ -161,11 +165,6 @@ pub mod macos {
         if APP.set(app.clone()).is_err() {
             return;
         }
-        let answer: unsafe extern "C-unwind" fn(
-            *mut AnyObject,
-            Sel,
-            *mut AnyObject,
-        ) -> NSApplicationTerminateReply = should_terminate;
         // SAFETY: Tauri has set the delegate by now. The function has the signature that the types name: an unsigned
         // long from an object, a selector and an object.
         let added = unsafe {
@@ -174,14 +173,7 @@ pub mod macos {
             ffi::class_addMethod(
                 ffi::object_getClass(delegate).cast_mut(),
                 sel!(applicationShouldTerminate:),
-                std::mem::transmute::<
-                    unsafe extern "C-unwind" fn(
-                        *mut AnyObject,
-                        Sel,
-                        *mut AnyObject,
-                    ) -> NSApplicationTerminateReply,
-                    Imp,
-                >(answer),
+                std::mem::transmute::<ShouldTerminate, Imp>(should_terminate),
                 c"Q@:@".as_ptr(),
             )
         };
@@ -197,12 +189,12 @@ pub mod macos {
         if super::windows(app).is_empty() {
             return NSApplicationTerminateReply::TerminateNow;
         }
-        super::start(app);
+        // From another thread, so that no reply can come before this has returned.
+        std::thread::spawn(|| super::start(app));
         NSApplicationTerminateReply::TerminateLater
     }
 
     pub fn reply(app: &AppHandle, quit: bool) {
-        // Always later, so that it can't come before `should_terminate` has returned.
         let _ = app.run_on_main_thread(move || {
             let main = MainThreadMarker::new().expect("the main thread");
             NSApplication::sharedApplication(main).replyToApplicationShouldTerminate(quit);

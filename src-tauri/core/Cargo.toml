@@ -38,5 +38,5 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 [[example]]
-name = "close-window"
-path = "../../tests/desktop/close-window.rs"
+name = "native-window"
+path = "../../tests/desktop/native-window.rs"

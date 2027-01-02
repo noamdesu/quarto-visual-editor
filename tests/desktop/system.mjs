@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { ENGINE, control, remove, until } from './driver.mjs';
+import { ENGINE, callFrom, control, remove, until } from './driver.mjs';
 
 const onMac = process.platform === 'darwin';
 const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'qve-system-')));
@@ -92,47 +92,45 @@ const parts = {
     });
   },
   async menu() {
-    // Elsewhere a file manager names the files on the command line, as smoke.mjs does.
-    if (onMac) {
-      await inApp([], async ({ js, text, handles, go, shows, paragraph, edit, shortcut, openFiles, choose }) => {
-        await until('the window', async () => (await handles()).length === 1 && js('return document.querySelector("#open") !== null'));
-        const untouched = join(home, 'אחר آخر.qmd');
-        writeFileSync(untouched, 'x');
-        await openFiles(files);
-        for (const one of cases) {
-          one.window = await shows(one.path);
-          await edit(one);
-          await choose('Edit', 'Undo');
-          await until('the menu to undo', async () => (await paragraph()) === one.content.trim());
-          await choose('Edit', 'Redo');
-          await until('the menu to redo', async () => (await paragraph()) === one.edited.trim());
-          await choose('File', 'Save');
-          await until('the menu to save', async () => (await text('#message')) === 'Saved');
-          assert.equal(readFileSync(one.path, 'utf8'), one.edited);
-          // A file that wasn't opened here stays out of reach, and so does the other window's.
-          for (const path of [untouched, ...files.filter((path) => path !== one.path)]) {
-            for (const [command, args] of [['document_open', { path }], ['document_save', { path, text: 'x', expectedHash: '' }]]) {
-              await js('window.refused = undefined; window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then(() => { window.refused = "done" }, (e) => { window.refused = String(e) })', command, args);
-              assert.match(await until('an answer', () => js('return window.refused')), /not opened here/);
-            }
-          }
-          const copy = join(home, `2 ${one.name}`);
-          writeFileSync(choice, copy);
-          await choose('File', 'Save As…');
-          await until('the copy', async () => (await text('#document-name')) === basename(copy));
-          assert.equal(readFileSync(copy, 'utf8'), one.edited);
-          // One window for each: the menu and the page don't both act on a key.
-          for (const act of [() => shortcut('n', true), () => choose('File', 'New Window')]) {
-            const before = (await handles()).length;
-            await go(one.window);
-            await act();
-            await until('a new window', async () => (await handles()).length > before);
-            await new Promise((done) => setTimeout(done, 300));
-            assert.equal((await handles()).length, before + 1);
+    await inApp([], async ({ js, text, handles, go, shows, paragraph, edit, shortcut, openFiles, choose }) => {
+      await until('the window', async () => (await handles()).length === 1 && js('return document.querySelector("#open") !== null'));
+      const untouched = join(home, 'אחר آخر.qmd');
+      writeFileSync(untouched, 'x');
+      await openFiles(files);
+      for (const one of cases) {
+        one.window = await shows(one.path);
+        await edit(one);
+        await choose('Edit', 'Undo');
+        await until('the menu to undo', async () => (await paragraph()) === one.content.trim());
+        await choose('Edit', 'Redo');
+        await until('the menu to redo', async () => (await paragraph()) === one.edited.trim());
+        await choose('File', 'Save');
+        await until('the menu to save', async () => (await text('#message')) === 'Saved');
+        assert.equal(readFileSync(one.path, 'utf8'), one.edited);
+        // A file that wasn't opened here stays out of reach, and so does the other window's.
+        for (const path of [untouched, ...files.filter((path) => path !== one.path)]) {
+          for (const [command, args] of [['document_open', { path }], ['document_save', { path, text: 'x', expectedHash: '' }]]) {
+            assert.match(await callFrom(js, command, args), /not opened here/);
           }
         }
-      });
-    }
+        // The same call reads the file that was.
+        assert.equal(await callFrom(js, 'document_open', { path: one.path }), 'done');
+        const copy = join(home, `2 ${one.name}`);
+        writeFileSync(choice, copy);
+        await choose('File', 'Save As…');
+        await until('the copy', async () => (await text('#document-name')) === basename(copy));
+        assert.equal(readFileSync(copy, 'utf8'), one.edited);
+        // One window for each: the menu and the page don't both act on a key.
+        for (const act of [() => shortcut('n', true), () => choose('File', 'New Window')]) {
+          const before = (await handles()).length;
+          await go(one.window);
+          await act();
+          await until('a new window', async () => (await handles()).length > before);
+          await new Promise((done) => setTimeout(done, 300));
+          assert.equal((await handles()).length, before + 1);
+        }
+      }
+    });
   },
   async page() {
     // The page is never loaded again, and nothing takes its place. The same attempts work where the test allows them.
@@ -142,13 +140,15 @@ const parts = {
       await js(`setTimeout(() => { ${attempt} }, 50)`);
       return until('the page to go', () => js('return window.marked !== true'), 1500).then(() => false, () => true);
     };
-    await inApp([files[0]], async ({ js, shows, edit, paragraph }) => {
-      await shows(files[0]);
-      await edit(cases[0]);
-      for (const attempt of attempts) assert.ok(await survives(js, attempt), `${attempt} lost the page`);
-      assert.equal(await paragraph(), cases[0].edited.trim());
+    await inApp(files, async ({ js, shows, edit, paragraph }) => {
+      for (const one of cases) {
+        await shows(one.path);
+        await edit(one);
+        for (const attempt of attempts) assert.ok(await survives(js, attempt), `${attempt} lost the page`);
+        assert.equal(await paragraph(), one.edited.trim());
+      }
     });
-    // The Linux driver can't pass on variables.
+    // The Linux driver can't pass on variables, so there it isn't seen that the attempts work.
     if (process.platform !== 'linux') {
       for (const attempt of attempts) {
         await inApp([], async ({ js }) => assert.equal(await survives(js, attempt), false, `${attempt} does nothing here`), { QVE_TEST_MAY_NAVIGATE: '1' });
@@ -157,6 +157,11 @@ const parts = {
   },
 };
 
+// Elsewhere a file manager names the files on the command line, as smoke.mjs does, and the menu is used only to quit.
+if (!onMac) {
+  delete parts.menu;
+  console.log('left out: choosing commands in the menu, and files from Finder');
+}
 // All of them, or those named on the command line.
 const chosen = process.argv.slice(2);
 try {

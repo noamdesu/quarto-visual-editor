@@ -23,6 +23,11 @@ export async function until(what, check, timeout = 15_000) {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+/** Calls a command of the desktop side from the page, as `request` reaches it, and returns the refusal, or "done". */
+export async function callFrom(js, command, args) {
+  await js('window.answer = undefined; window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then(() => { window.answer = "done" }, (e) => { window.answer = String(e) })', command, args);
+  return until('an answer', () => js('return window.answer'));
+}
 /** Windows keeps files open for a moment after their program ends. What is left behind is no reason to fail, or to hide one. */
 export function remove(folder) {
   try {
@@ -109,10 +114,10 @@ async function controlMac(home, env, port) {
 }
 
 /** The system's windows, from a program of our own. */
-function buildCloser() {
+function buildHelper() {
   // Already built where `cargo test` has run.
-  execFileSync('cargo', ['build', '--quiet', '--locked', '--package', 'qve-core', '--example', 'close-window']);
-  return resolve('target/debug/examples/close-window');
+  execFileSync('cargo', ['build', '--quiet', '--locked', '--package', 'qve-core', '--example', 'native-window']);
+  return resolve('target/debug/examples/native-window');
 }
 const keyboard = (request) => {
   const perform = (actions) => request('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions }] });
@@ -125,8 +130,8 @@ const keyboard = (request) => {
     },
   };
 };
-const nativeWindows = (closer, pid, extra = {}) => {
-  const run = (...args) => execFileSync(closer, [`${pid}`, ...args], { encoding: 'utf8', env: { ...process.env, ...extra } });
+const nativeWindows = (helper, pid, extra = {}) => {
+  const run = (...args) => execFileSync(helper, [`${pid}`, ...args], { encoding: 'utf8', env: { ...process.env, ...extra } });
   const windows = async () => run().split(/\s+/).filter(Boolean);
   return {
     windows,
@@ -137,7 +142,7 @@ const nativeWindows = (closer, pid, extra = {}) => {
 };
 
 async function controlWindows(home, env, port) {
-  const closer = buildCloser();
+  const helper = buildHelper();
   const { variables, data } = testFolder(home);
   const driver = spawn(programs('edgeDriver').edgeDriver, [`--port=${port}`], { stdio: ['ignore', 'ignore', 'inherit'] });
   return {
@@ -165,13 +170,13 @@ async function controlWindows(home, env, port) {
         throw await abandon(app, error);
       }
       const request = await session(port, { browserName: 'webview2', 'ms:edgeOptions': { debuggerAddress: address } }, app);
-      return { request, ...keyboard(request), ...nativeWindows(closer, app.pid), running: () => app.exitCode === null, end: () => stop(app) };
+      return { request, ...keyboard(request), ...nativeWindows(helper, app.pid), running: () => app.exitCode === null, end: () => stop(app) };
     },
   };
 }
 
 async function controlLinux(home, env, port) {
-  const closer = buildCloser();
+  const helper = buildHelper();
   // X11 only: on a Wayland desktop the window would otherwise open there instead of on the virtual display.
   const nativePort = await freePort();
   const driver = spawn('xvfb-run', ['-a', realpathSync(programs('tauriDriver').tauriDriver), '--port', `${port}`, '--native-port', `${nativePort}`], {
@@ -190,7 +195,7 @@ async function controlLinux(home, env, port) {
         process.kill(-driver.pid);
       } catch { /* It ended by itself, and what went wrong is thrown already. */ }
     },
-    open: async (files, more = {}) => {
+    open: async (files) => {
       const find = () => execFileSync('pgrep', ['-nf', `^${APP}`], { encoding: 'utf8' }).trim();
       // How long the app was up, for telling one that refuses control from one that crashed.
       let seconds = 0;
@@ -203,7 +208,7 @@ async function controlLinux(home, env, port) {
       const display = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter((line) => /^(DISPLAY|XAUTHORITY)=/.test(line));
       const running = () => existsSync(`/proc/${pid}`);
       return {
-        request, ...keyboard(request), ...nativeWindows(closer, pid, Object.fromEntries(display.map((line) => line.split(/=(.*)/s)))), running,
+        request, ...keyboard(request), ...nativeWindows(helper, pid, Object.fromEntries(display.map((line) => line.split(/=(.*)/s)))), running,
         // Closing the last window ended the app, and the session with it.
         end: async () => { if (running()) await request('DELETE', ''); },
       };

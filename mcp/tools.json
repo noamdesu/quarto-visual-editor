@@ -92,7 +92,7 @@
       "name": "window_quit",
       "status": "window",
       "milestone": "M1b",
-      "description": "Answer a quit-requested event. When the user quits the app, each window in turn is sent one, with the number of the attempt. asking: this window has a question about unsaved changes, so it is brought to the front, and its answer follows. ready: nothing in it would be lost. stay: the app goes on. After a question every window is sent the event once more, because the user could type meanwhile. The app ends when all of them are ready without a question.",
+      "description": "Answer a quit-requested event. When the user quits the app, each window in turn is sent one, with the number of the attempt. asking: this window has a question about unsaved changes, or something to finish first, so it is brought to the front, and its answer follows. ready: nothing in it would be lost. stay: the app goes on. After a question every window is sent the event once more, because the user could type meanwhile. The app ends when all of them are ready without a question.",
       "inputSchema": {
         "type": "object",
         "properties": { "answer": { "enum": ["asking", "ready", "stay"] } },

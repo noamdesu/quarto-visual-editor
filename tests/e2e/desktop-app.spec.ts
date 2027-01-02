@@ -163,9 +163,10 @@ for (const { language, path, text, word, typed, keys } of cases) {
     await held();
     await quit(page, 1);
     await close(page);
-    expect(await answers(page)).toEqual([]);
+    // The user can change the other windows while this one waits, so it says so, and they are asked again.
+    await expect.poll(() => answers(page)).toEqual(['asking']);
     await release();
-    await expect.poll(() => answers(page)).toEqual(['ready']);
+    await expect.poll(() => answers(page)).toEqual(['asking', 'ready']);
     expect(await closed(page)).toBe(false);
   });
 
@@ -210,6 +211,13 @@ for (const { language, path, text, word, typed, keys } of cases) {
     expect(await allowed('.ProseMirror p', 'file')).toEqual([false, false]);
     await expect(canvas(page)).toHaveText(text.trim());
     await expect(page.locator('#unsaved')).toBeHidden();
+    await page.locator('.ProseMirror p').evaluate((element, word) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData('text/plain', word);
+      const { x, y, height } = element.getBoundingClientRect();
+      element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer, clientX: x + 2, clientY: y + height / 2 }));
+    }, `${typed}!`);
+    await expect(canvas(page)).toContainText(`${typed}!`);
   });
 
   test(`Ctrl with the wheel, and pinching, leave the size of the page alone: ${language}`, async ({ page }) => {
