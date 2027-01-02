@@ -5,11 +5,17 @@
 
 #[cfg(target_os = "linux")]
 fn main() {
-    use std::ffi::{CStr, c_long, c_ulong};
+    use std::ffi::{CStr, c_int, c_long, c_ulong};
     use std::{env, ptr, slice};
     use x11_dl::xlib::{
-        ClientMessage, ClientMessageData, False, XClientMessageEvent, XEvent, Xlib,
+        ClientMessage, ClientMessageData, Display, False, XClientMessageEvent, XErrorEvent, XEvent,
+        Xlib,
     };
+
+    /// A window may be gone by the time it is asked about. Xlib would end the program for that.
+    unsafe extern "C" fn ignore(_: *mut Display, _: *mut XErrorEvent) -> c_int {
+        0
+    }
 
     let index: usize = env::args().nth(1).unwrap().parse().unwrap();
     let x = Xlib::open().unwrap();
@@ -35,6 +41,7 @@ fn main() {
             &mut children,
             &mut count,
         );
+        let usual = (x.XSetErrorHandler)(Some(ignore));
         let mut windows = list(children, count as usize);
         windows.retain(|&window| {
             // GTK keeps a hidden window of its own.
@@ -48,6 +55,8 @@ fn main() {
             (x.XGetWMProtocols)(display, window, &mut atoms, &mut number) != 0
                 && list(atoms, number as usize).contains(&delete)
         });
+        // Every question above waited for its answer, so an error from here on is about the closing itself.
+        (x.XSetErrorHandler)(usual);
         windows.sort_unstable();
 
         let mut data = ClientMessageData::new();

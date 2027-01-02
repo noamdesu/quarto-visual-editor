@@ -1,6 +1,7 @@
 // The single verification command. `--quick` is what runs before each commit. Independent checks run side by side; steps
 // within a lane depend on each other or share the Cargo build lock.
 import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { programs } from './toolchain.mjs';
 
 // tauri-driver has no macOS support, so the real-desktop run needs Linux.
@@ -34,6 +35,13 @@ try {
   process.exit(1);
 }
 
+/** Everything the steps print goes here. The terminal gets a summary, whose last line is the result, so a pipe can't hide a failure. */
+const LOG = `.verify/${lanes === full ? 'verify' : 'check'}.log`;
+mkdirSync('.verify', { recursive: true });
+writeFileSync(LOG, '');
+/** How much of a failed step's output is shown. On GitHub all of it, because the log can't be reached there. */
+const SHOWN_LINES = process.env.CI ? Infinity : 40;
+
 const failures = [];
 function step(lane, command) {
   const start = Date.now();
@@ -44,8 +52,12 @@ function step(lane, command) {
     child.stderr.on('data', (d) => (output += d));
     child.on('close', (code) => {
       const ok = code === 0;
-      console.log(`${ok ? 'ok  ' : 'FAIL'} ${((Date.now() - start) / 1000).toFixed(1).padStart(5)}s  ${lane}: ${command}`);
-      if (!ok || lane === 'render' || lane === 'licenses') console.log(output.trim().replace(/^/gm, '      '));
+      const line = `${ok ? 'ok  ' : 'FAIL'} ${((Date.now() - start) / 1000).toFixed(1).padStart(5)}s  ${lane}: ${command}`;
+      console.log(line);
+      writeFileSync(LOG, `${line}\n${output.trim()}\n\n`, { flag: 'a' });
+      // The render check also says what it left out.
+      const lines = output.trim().split('\n');
+      if (!ok || lane === 'render') console.log(lines.slice(ok ? 0 : -SHOWN_LINES).join('\n').replace(/^/gm, '      '));
       if (!ok) failures.push(command);
       done(ok);
     });
@@ -63,6 +75,7 @@ async function sequence(lane, steps) {
 }
 
 await Promise.all(Object.entries(lanes).map(([lane, steps]) => sequence(lane, steps)));
-console.log(failures.length ? `\n${failures.length} failed:\n  ${failures.join('\n  ')}` : '\nEverything passed.');
-if (lanes === full && !desktop) console.log('NOT RUN: the real-desktop test, which needs Linux. GitHub runs it on every push.');
+if (lanes === full && !desktop) console.log('\nNOT RUN: the real-desktop test, which needs Linux. GitHub runs it on every push.');
+console.log(`\nAll output: ${LOG}`);
+console.log(failures.length ? `FAILED: ${failures.join('; ')}` : 'Everything passed.');
 process.exit(failures.length ? 1 : 0);

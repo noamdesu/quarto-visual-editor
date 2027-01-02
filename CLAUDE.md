@@ -17,3 +17,7 @@ The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the root. The approved spec is in `docs/spec/`. See `docs/agents/domain.md`.
+
+### Quarto 2
+
+Before changing how Markdown is read or written, read `docs/agents/quarto-2.md`: what Quarto 2 refuses or reads unlike Pandoc, and how to ask it.
