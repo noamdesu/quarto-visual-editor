@@ -100,8 +100,7 @@ async function controlMac(home, env, port) {
       const act = (action) => new Promise((done) => app.stdin.write(`${JSON.stringify(action)}\n`, done));
       const press = async (key, held = 0) => {
         const [characters, code, flags = 0] = MAC_KEYS[key] ?? [key, 0];
-        const typed = held & MAC_SHIFT ? characters.toUpperCase() : characters;
-        await act({ window: await request('GET', '/window'), key: { characters: typed, code, flags: flags | held } });
+        await act({ window: await request('GET', '/window'), key: { characters, code, flags: flags | held } });
       };
       return {
         request,

@@ -22,6 +22,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSResponder",
 ] }
 # Only the desktop test uses these, because no driver comes with macOS.
+objc2-core-graphics = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
+    "CGEvent",
+    "CGEventSource",
+    "CGEventTypes",
+    "CGRemoteOperation",
+] }
 objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
     "std",
     "NSAppleEventDescriptor",
@@ -36,7 +43,9 @@ tauri-plugin-wdio-webdriver = { version = "2", optional = true }
 custom-protocol = ["tauri/custom-protocol"]
 # What lets the desktop test control the app. It doesn't compile in a release build.
 desktop-test = [
+    "dep:objc2-core-graphics",
     "dep:objc2-foundation",
+    "objc2-app-kit/objc2-core-graphics",
     "objc2-app-kit/NSEvent",
     "objc2-app-kit/NSGraphicsContext",
     "objc2-app-kit/NSMenu",

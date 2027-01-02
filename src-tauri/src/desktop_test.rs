@@ -62,6 +62,7 @@ mod macos {
     use objc2_app_kit::{
         NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSWindow,
     };
+    use objc2_core_graphics::{CGEvent, CGEventFlags};
     use objc2_foundation::{
         NSAppleEventDescriptor, NSAppleEventSendOptions, NSPoint, NSProcessInfo, NSString, NSURL,
     };
@@ -135,22 +136,41 @@ mod macos {
         let key = &action["key"];
         let characters = NSString::from_str(key["characters"].as_str().expect("characters"));
         window.makeKeyAndOrderFront(None);
+        let code = key["code"].as_u64().expect("a code") as u16;
+        let flags = key["flags"].as_u64().expect("flags");
+        if flags & CGEventFlags::MaskCommand.0 != 0 {
+            return press(main, window, code, CGEventFlags(flags));
+        }
         for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
             let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
                 kind,
                 NSPoint::ZERO,
-                NSEventModifierFlags(key["flags"].as_u64().expect("flags") as usize),
+                NSEventModifierFlags(flags as usize),
                 NSProcessInfo::processInfo().systemUptime(),
                 window.windowNumber(),
                 None,
                 &characters,
                 &characters,
                 false,
-                key["code"].as_u64().expect("a code") as u16,
+                code,
             )
             .expect("a key event");
             // As from the keyboard: menus and the input method see it before the page does.
             NSApplication::sharedApplication(main).sendEvent(&event);
+        }
+    }
+
+    /// Presses a shortcut, by the code of its key. The system works out the characters, as for a keyboard: the menu
+    /// takes an event with characters of our own for that of another shortcut when Shift is held.
+    fn press(main: MainThreadMarker, window: &NSWindow, code: u16, flags: CGEventFlags) {
+        let event = CGEvent::new_keyboard_event(None, code, true).expect("a key event");
+        CGEvent::set_flags(Some(&event), flags);
+        let event = NSEvent::eventWithCGEvent(&event).expect("a key event");
+        // What the system does in the app that is in front: the window comes first, then the menu. This app may be
+        // behind another, and then only the menu would get it, and could overtake what was typed.
+        if !window.performKeyEquivalent(&event) {
+            let menu = NSApplication::sharedApplication(main).mainMenu();
+            menu.expect("a menu").performKeyEquivalent(&event);
         }
     }
 
