@@ -8,6 +8,7 @@ import type { Visual } from '../../src/editor/visual';
 // @ts-expect-error plain JavaScript tool
 import { quartoReadAll } from '../../tools/quarto-read.mjs';
 import { randomFrom } from '../harness/random';
+import { limitFor } from '../harness/time';
 
 const seed = Number(process.env.FUZZ_SEED ?? 1);
 const count = Number(process.env.FUZZ_COUNT ?? 30);
@@ -66,4 +67,4 @@ test(`Quarto reads ${count} random edits of formatted text as they are shown (FU
     return JSON.stringify(found) === JSON.stringify(shown) ? [] : [{ before, saved, shown, found, problems: read[i]!.problems }];
   });
   expect(wrong.sort((a, b) => a.saved.length - b.saved.length).slice(0, 12).map((one) => JSON.stringify(one))).toEqual([]);
-}, 120_000);
+}, limitFor(count));

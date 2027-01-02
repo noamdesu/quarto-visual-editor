@@ -9,6 +9,7 @@ import type { Visual } from '../../src/editor/visual';
 // @ts-expect-error plain JavaScript tool
 import { quartoReadAll } from '../../tools/quarto-read.mjs';
 import { randomFrom } from '../harness/random';
+import { limitFor } from '../harness/time';
 
 const seed = Number(process.env.FUZZ_SEED ?? 1);
 const count = Number(process.env.FUZZ_COUNT ?? 30);
@@ -86,4 +87,4 @@ test(`Quarto reads ${count} random nested documents as they are shown (FUZZ_SEED
   expect(opened).toBeGreaterThan(0);
   // As JSON, because the report would drop a `>` at the start of a line.
   expect(wrong.sort((a, b) => a.text.length - b.text.length).slice(0, 12).map((one) => JSON.stringify(one))).toEqual([]);
-}, 120_000);
+}, limitFor(count));

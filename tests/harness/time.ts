@@ -8,3 +8,6 @@ export const timeOf = (run: () => unknown): number => Math.min(...[1, 2, 3].map(
   const { user, system } = process.cpuUsage(start);
   return (user + system) / 1000;
 }));
+
+/** How many milliseconds a test may take that asks Quarto to read so many documents: twice what it needs, also beside another run. */
+export const limitFor = (documents: number): number => Math.max(120_000, documents * 150);
