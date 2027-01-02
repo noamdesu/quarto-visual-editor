@@ -36,8 +36,14 @@ jobs:
             rust cargo clippy rustfmt gcc gcc-c++ make file \
             webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel libxdo-devel \
             webkitgtk6.0 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon poppler-utils \
-            R-core R-knitr R-rmarkdown \
+            R-core R-knitr R-bslib R-evaluate R-fontawesome R-htmltools R-jquerylib R-jsonlite R-tinytex R-xfun R-yaml \
             nss nspr atk at-spi2-atk cups-libs libdrm libxkbcommon libXcomposite libXdamage libXrandr mesa-libgbm pango alsa-lib
+
+      # Fedora 44 has everything rmarkdown needs, but not rmarkdown.
+      - name: Install rmarkdown
+        run: |
+          Rscript -e 'install.packages("rmarkdown", repos = "https://cloud.r-project.org")'
+          Rscript -e 'cat(as.character(packageVersion("rmarkdown")), "\n")'
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
