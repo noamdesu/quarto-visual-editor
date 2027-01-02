@@ -42,7 +42,7 @@ Surveyed 16 tools across four categories using official documentation, design gu
 | **Notion** | Minimalist block canvas; chrome appears on hover. | No permanent toolbar; **`/` slash command menu**, floating selection bar, `Cmd/Ctrl+K` Quick Find. | Clean sans, serif, or mono; toggleable narrow (~708 px) or Full Width. | Clean Light & Dark; subtle neutral grays + muted semantic callout tints. | Basic block types & callouts; no academic Page Setup, margins, or named print styles. | None native (`@` mentions pages/people/dates, not scholarly CSL citations). | Collapsible left Workspace Sidebar; right Comments / Page Details / ToC. | Sidebar collapse; no dedicated Focus/Typewriter dimming. | Native Hebrew & Arabic RTL with full UI mirroring and per-block direction shipped Jan 2026. |
 | **Craft** | Polished native-feeling block editor; low chrome. | Floating selection bar + `/` slash menu + right Inspector panel. | Refined editorial typography (sans/serif/rounded); centered card/document column. | Warm, tasteful Light & Dark themes + per-document style palettes. | Document-level styling + right-side Style/Format sidebar; no print Page Setup or CSL. | None native. | Customizable left Navigation Sidebar; contextual right Format/Insert Inspector. | Collapsible sidebars; clean focus view. | Limited/unverified for full scholarly Hebrew/Arabic RTL & UI mirroring. |
 | **Ulysses** | Clean 3-pane (Library, Sheet List, Editor); low chrome. | No toolbar; markdown-xl shortcuts + markup bar on demand. | Clean reading column (~65–75 ch); customizable editor fonts & spacing. | Curated Light & Dark themes; separation of writing theme from Export Style. | Structure only in editor; typography & page layout defined in separate Export Styles. | None native. | Collapsible 3-pane Library & Sheets + right Dashboard (Goals, Outline, Notes, Attachments). | Full-screen + Typewriter Mode (Highlight Line/Sentence/Paragraph, Fixed Scroll). | Weak: RTL Hebrew/Arabic long requested (developer confirmed under consideration, not full scholarly bidi). |
-| **Scrivener** | Dense 3-pane manuscript workbench (Binder, Editor, Inspector). | Classic formatting bar + customizable toolbar + Format Inspector. | Flexible fixed-width editor or Page View; user-chosen fonts. | Light & Dark desktop themes; customizable Composition Mode backdrop. | Named Styles + complex Compile dialog for print layout. | External ref manager placeholders (`{Said, 1978}`) resolved on compile; no inline CSL picker. | Left Binder; Right multi-tab Inspector (Synopsis, Notes, Bookmarks, Footnotes/Comments). | Dedicated **Composition Mode** (full-screen paper on dimmed backdrop, Line/Sentence/Paragraph Focus, pop-up Inspector). | Partial: macOS version inherits Cocoa RTL text, but Windows/Compile RTL and mixed bidi have known limitations. |
+| **Scrivener** | Dense 3-pane manuscript workbench (Binder, Editor, Inspector). | Classic formatting bar + customizable toolbar + Format Inspector. | Flexible fixed-width editor or Live Typst PDF Preview; user-chosen fonts. | Light & Dark desktop themes; customizable Composition Mode backdrop. | Named Styles + complex Compile dialog for print layout. | External ref manager placeholders (`{Said, 1978}`) resolved on compile; no inline CSL picker. | Left Binder; Right multi-tab Inspector (Synopsis, Notes, Bookmarks, Footnotes/Comments). | Dedicated **Composition Mode** (full-screen paper on dimmed backdrop, Line/Sentence/Paragraph Focus, pop-up Inspector). | Partial: macOS version inherits Cocoa RTL text, but Windows/Compile RTL and mixed bidi have known limitations. |
 | **RStudio Visual Mode** | Dense IDE (4-pane layout); editor sits inside IDE chrome. | Single-row formatting toolbar + `/` catch-all insert menu + `@` citation trigger + Command Palette. | Fixed-width prose column inside IDE pane; inherits IDE/editor font. | IDE themes (Textmate, Tomorrow Night, etc.) — code-IDE aesthetic, not paper-first. | Basic headings/lists/footnotes; paragraph alignment & Page Setup **unsupported visually** (requires raw YAML). | `@` opens inline suggestion list (Zotero/DOI/BibTeX), OR `Cmd/Ctrl+Shift+F8` modal; **no inline locator input** (must type `, p. 45` manually in prose/chip). | IDE Outline pane; no dedicated reference library manager. | None (can only maximize editor pane). | **Broken/unsupported:** No RTL support since 2018 feature request; bidi cursor/punctuation issues. |
 | **Positron Visual Mode** | VS Code-based IDE chrome; Quarto extension provides visual editor. | Quarto visual toolbar + `/` menu + VS Code Command Palette (`Cmd/Ctrl+Shift+P`). | Inherits VS Code / Quarto visual webview styling; medium density. | VS Code Light/Dark themes (developer-centric). | Same Quarto visual surface limits as RStudio; print layout requires YAML. | Same Quarto visual `@` / Insert Citation flow as RStudio; no inline locator field. | VS Code Explorer, Outline, Quarto Preview pane. | VS Code Zen Mode (hides IDE chrome). | Inherits Chromium/VS Code webview quirks; no scholarly RTL paragraph/Typst controls. |
 
@@ -50,9 +50,9 @@ Surveyed 16 tools across four categories using official documentation, design gu
 
 1. **Layout & Chrome Density:** The clearest divide is between **Ribbon word processors** (Word, LibreOffice — high discoverability, high visual noise) and **Minimalist markdown/notes apps** (Typora, iA Writer, Notion, Bear — serene drafting, weak print/layout discoverability). **Apple Pages** and **Craft** bridge this best: a single-row calm top bar paired with a collapsible, context-sensitive **right-hand Inspector** that stays hidden during drafting and reveals full layout power on demand.
 2. **Toolbar vs. Slash Menu vs. Command Palette:** Scholars split across two habits: mouse/Word-trained users reach for a visible formatting bar and Style picker; keyboard-first writers use markdown autoformat, `/` slash commands (Notion, Craft, RStudio), and a `Cmd/Ctrl+K` / `Cmd/Ctrl+P` command palette (Obsidian, Notion, Positron). Supporting **all three** without letting the toolbar bloat past one calm row is the sweet spot.
-3. **Typography & Reading Measure:** Every beloved long-form writing app (iA Writer, Bear 2, Typora, Ulysses, Notion narrow mode) centers prose at **60–70 characters per line (~660–720 px)** with generous margins and a **1.6–1.85 line height** (even taller for Arabic Naskh due to vertical ligatures and diacritics). Word's default paginated A4 view forces visual clutter from page breaks during drafting; Google Docs' **Pageless vs. Pages** toggle and Scrivener's **Page View** toggle show how to offer both without compromising drafting calm.
+3. **Typography & Reading Measure:** Every beloved long-form writing app (iA Writer, Bear 2, Typora, Ulysses, Notion narrow mode) centers prose at **60–70 characters per line (~660–720 px)** with generous margins and a **1.6–1.85 line height** (even taller for Arabic Naskh due to vertical ligatures and diacritics). Word's default paginated A4 view forces visual clutter from page breaks during drafting; Google Docs' **Pageless vs. Pages** toggle and Scrivener's **Live Typst PDF Preview** toggle show how to offer both without compromising drafting calm.
 4. **Colour & Theme Systems:** Developer IDEs (RStudio, Positron) use cool grays and syntax-highlighting accents that feel harsh during 4-hour reading/writing sessions. Scholarly and editorial apps (Bear, iA Writer, Ulysses, Typora Newsprint) favor **warm off-white paper** (`#FAF9F6`) and **charcoal ink** (`#1E1D1A`) in Light mode, and **warm obsidian** (`#1B1B19`) with **parchment off-white** (`#EDEBE6`) in Dark mode — exactly the direction already established in `docs/design/design-tokens.md`.
-5. **Surfacing Styles & Paragraph Formatting:** LibreOffice's **Sidebar Styles/Page decks** and Apple Pages' **Format / Document Inspector** prove that Word-level controls (alignment, line spacing, before/after spacing, first-line/hanging indent, margins, paper size, orientation, page numbers, RTL mirroring) do not require a multi-tab Ribbon. Grouping them into an inspectable right-hand drawer keeps the canvas serene while meeting Noam's goal that *"a scholar should never feel the editor lacks a control they'd reach for in Word."*
+5. **Surfacing Styles & Paragraph Formatting:** LibreOffice's **Sidebar Styles/Page decks** and Apple Pages' **Format / Document Inspector** prove that Word-level controls (alignment, line spacing, before/after spacing, first-line/hanging indent, margins, paper size, orientation, page numbers, RTL document bidirectionality (English-only LTR UI)) do not require a multi-tab Ribbon. Grouping them into an inspectable right-hand drawer keeps the canvas serene while meeting Noam's goal that *"a scholar should never feel the editor lacks a control they'd reach for in Word."*
 6. **Inline Citation & Popover Patterns:** Every surveyed tool fails at least one part of the scholarly citation loop: Word/LibreOffice/Pages use **interruptive modals**; RStudio/Positron/Zettlr have inline `@` autocompletion, but **none** let the writer type a locator (`45`, `ch. 3`) inside the same inline flow without dropping out of the popover to edit raw syntax. Google Docs' `@` Smart Chips and Notion's inline `@` popover prove that a caret-anchored, keyboard-driven floating popover with an inline secondary field is fast, non-modal, and intuitive.
 7. **Side Panels (Outline, Library, Preview):** Zettlr's live **References sidebar** (showing formatted bibliography entries for everything cited in the current document) and Scrivener/Ulysses's collapsible **3-pane architecture** are standout academic patterns. For Quarto/Typst, the **Live Typst PDF Preview** belongs in a toggleable split pane (inline-end) that shares the slot with the Inspector or docks beside it on wide displays (≥ 1440 px).
 8. **Focus Modes:** iA Writer, Typora, Ulysses, and Scrivener converge on two complementary aids: **Focus Mode** (dimming all text except the active sentence or paragraph) and **Typewriter Mode** (keeping the active line vertically centered), plus a single shortcut (`F11` / `Cmd+Shift+F`) to collapse all chrome.
@@ -87,7 +87,9 @@ Surveyed 16 tools across four categories using official documentation, design gu
 
 ---
 
-## 4. Concrete Human-Interface Guidelines (Actionable for Design Clerk)
+## 4. Concrete Human-Interface Guidelines (Approved — Direction A)
+
+Direction A (**"Scholarly Paper & Inspector"**) is approved. The palette, serif prose, calm single-row toolbar, and centred `~66ch` prose column are locked. Where any mockup image conflicts with these written rules, **the written rules win**.
 
 ### 4.1 Spacing Scale & Layout Geometry
 Preserve the **4 px base grid** from `docs/design/design-tokens.md`:
@@ -103,48 +105,52 @@ Preserve the **4 px base grid** from `docs/design/design-tokens.md`:
 | `--space-12` | `48px` | Minimum inline canvas padding on desktop (left/right of prose column) |
 | `--space-16` | `64px` | Bottom canvas scroll-past cushion (typewriter comfort) |
 
-**Window & Panel Breakpoints (CSS Logical Properties):**
-- **Top Toolbar height:** `44px` (single row; `40px` compact option).
-- **Status Bar height:** `28px` (word/character count, active paragraph direction `RTL/LTR`, active CSL style, Typst render status).
-- **Inline-start Drawer (Outline / Files / Library):** `260px` default (resizable `220px–360px`).
-- **Writing Canvas:** Centered `66ch` ideal measure (`720px` max); minimum `58ch` before side drawers auto-collapse on narrow viewports (`< 1100px`).
-- **Inline-end Inspector Drawer (Text / Styles / Page Setup / Cited):** `296px` default (resizable `264px–340px`).
-- **Optional Split Typst PDF Preview:** `42%–50%` of remaining canvas width on displays `>= 1280px`; replaces Inspector or docks alongside on `>= 1520px`.
-- **Canvas View Toggle:** Default **Continuous Paper** (pageless, subtle page-break rules when manual breaks are inserted) with a one-click **Page View** toggle that renders scaled A4/Letter sheets with live margins matching Page Setup.
+**Window & Panel Geometry (English-only LTR App Shell — Never Mirrored):**
+- **System Menu Bar:** Native OS menu bar holds File commands (`New`, `Open`, `Save`, `Export`), `Undo`, and `Redo`. These do **not** appear in the in-app toolbar.
+- **Top Toolbar height:** `44px` (single row; `40px` compact option). Starts at the **left** and never mirrors. No app name, no logo, no Share/AI/cloud/account/comment/Zotero buttons, and no drawer or source/preview tabs in the toolbar.
+- **Left Drawer (`Outline` and `Library` only — no `Files` tab):** `260px` default (resizable `220px–360px`). Always on the **left**. Arrives after M1b (Outline and word count come soon after M1b; Library arrives in M4).
+- **Writing Canvas (Continuous Paper only — no Page View):** Centered `66ch` ideal measure (`720px` max); minimum `58ch` before side drawers auto-collapse on narrow viewports (`< 1100px`). **Page View and the Continuous/Page toggle are removed:** only Typst knows where pages break, and the live PDF preview shows paginated pages.
+- **Right Inspector Drawer (`Text` / `Styles` / `Page Setup` / `Cited`):** `296px` default (resizable `264px–340px`). Always on the **right**. Arrives in M5L/M7/M8.
+- **Optional Split Live Typst PDF Preview:** `42%–50%` of remaining canvas width on displays `>= 1280px`; replaces Inspector or docks alongside on `>= 1520px`. Shows real Typst-paginated pages.
+- **Status Bar height (post-M1b):** `28px` (word count, active paragraph direction, active CSL style, Typst render status). Quiet, non-distracting.
 
 ### 4.2 Type Pairings (Hebrew, Arabic, Persian, and Latin)
-All recommended fonts are **freely licensed under SIL Open Font License (OFL) 1.1** (verified via Fontsource / Google Fonts / upstream repos), allowing bundling inside Tauri (`src-tauri/resources/fonts/`) for 1:1 WYSIWYG parity with Typst PDF output.
+All recommended fonts are **freely licensed under SIL Open Font License (OFL) 1.1**, allowing bundling inside Tauri (`src-tauri/resources/fonts/`) for 1:1 WYSIWYG parity with Typst PDF output.
 
 | Role | Script Coverage | Recommended Family | License | Line Height & Optical Notes |
 |---|---|---|---|---|
 | **Default Prose (Bundled)** | Hebrew (full nikud & cantillation) | **Noto Serif Hebrew** (400, 700) | SIL OFL 1.1 | `1.75` at `17px`; matches Typst PDF output cleanly. |
-| **Default Prose (Bundled)** | Arabic & Persian (Naskh, tashkeel) | **Noto Naskh Arabic** (400, 700) | SIL OFL 1.1 | `1.85` at `17px`; apply `size-adjust: 105%` if optical testing in WebKitGTK shows smaller x-height beside Latin/Hebrew. |
+| **Default Prose (Bundled)** | Arabic & Persian (Naskh, tashkeel) | **Noto Naskh Arabic** (400, 700) | SIL OFL 1.1 | `1.85` at `17px`; apply `size-adjust: 105%` if WebKitGTK optical testing shows smaller x-height beside Latin/Hebrew. |
 | **Default Prose (Bundled)** | Latin, Greek, Cyrillic, Western numerals | **Noto Serif** (400, 400i, 700, 700i) | SIL OFL 1.1 | `1.65` at `17px`; harmonized stroke contrast & shared numerals with Noto Hebrew/Arabic. |
 | **Optional Prose Alt (Hebrew)** | Hebrew (classic Israeli academic serif) | **Frank Ruhl Libre** (400, 500, 700) | SIL OFL 1.1 | `1.75`; pairs with **Source Serif 4** or **Noto Serif** for Latin. |
 | **Optional Prose Alt (Arabic)** | Classical Arabic Naskh (Middle Eastern Studies) | **Amiri** (400, 400i, 700, 700i) | SIL OFL 1.1 | `1.90` (required for tall vertical ligatures and tashkeel). |
-| **Optional Prose Alt (Latin)** | Extended Latin (544 languages) | **Source Serif 4** (400, 400i, 600, 700) | SIL OFL 1.1 | `1.65`; refined editorial book proportions. |
-| **UI Chrome (Bundled)** | Hebrew + Arabic/Persian + Latin | **IBM Plex Sans Hebrew**, **IBM Plex Sans Arabic**, **Inter** (400, 500, 600) | SIL OFL 1.1 | Use `font-variant-numeric: tabular-nums` for years, page numbers, and margin inputs. Optional Persian/Arabic sans alt: **Vazirmatn** (SIL OFL 1.1). |
-| **Code & Source View** | Monospace Latin | **JetBrains Mono** / **IBM Plex Mono** | SIL OFL 1.1 | Always `dir="ltr"`, `13.5px`, line height `1.55`. |
-
-**Type Scale (extends `typography.md`):** Doc Title `34px/700`, H1 `28–30px/700`, H2 `23–24px/600`, H3 `19–20px/600`, H4 `17–18px/600`, Body Prose `17px/400`, Footnotes `14px/400`, UI Primary `14px/400–500`, Toolbar & Inspector Labels `13px/400–500`, Picker Metadata & Status Bar `12px/400–500`.
+| **Optional Prose Alt (Latin)** | Extended Latin | **Source Serif 4** (400, 400i, 600, 700) | SIL OFL 1.1 | `1.65`; refined editorial book proportions. |
+| **UI Chrome (Bundled)** | English LTR UI + multi-script library labels | **Inter**, **IBM Plex Sans Hebrew**, **IBM Plex Sans Arabic** (400, 500, 600) | SIL OFL 1.1 | Use `font-variant-numeric: tabular-nums` for years, page numbers, and margin inputs. |
+| **Monospace (Bundled)** | R code cells & `Show source` blocks | **JetBrains Mono** (400, 500) | SIL OFL 1.1 | `1.55` at `13.5px`; always `dir="ltr"`. |
 
 ### 4.3 Colour Tokens (Light & Dark, WCAG 2.2 AA Verified)
-Extends `docs/design/design-tokens.md` (v1.0.0) with two WCAG 2.2 AA fixes marked ***(updated/new)***. All normal-text pairs meet **≥ 4.5:1**; all non-text UI input borders and focus rings meet **≥ 3.0:1** (SC 1.4.11).
+Extends `docs/design/design-tokens.md` (v1.0.0) with verified WCAG 2.2 AA fixes. All normal-text pairs meet **>= 4.5:1**; all non-text UI input borders and focus rings meet **>= 3.0:1** (SC 1.4.11).
+
+**Dark-popover muted text fix (2027-01-02):** In round 1, `--color-text-muted` in dark mode (`#86837A`) scored only **4.21:1** on dark popovers/surfaces (`#22221F`), failing WCAG AA. Lightening dark `--color-text-muted` to **`#928F86`** preserves the warm stone hue while passing AA on every dark background:
+- `#928F86` on `#22221F` (`--color-bg-surface`, dark popovers & cards): **4.93:1** (AA Pass)
+- `#928F86` on `#282825` (`--color-bg-elevated`): **4.57:1** (AA Pass)
+- `#928F86` on `#1B1B19` (`--color-bg-canvas`): **5.34:1** (AA Pass)
+- `#928F86` on `#171715` (`--color-bg-sidebar`): **5.55:1** (AA Pass)
 
 | Token | Light | Dark | Verified Contrast (Light / Dark) |
 |---|---|---|---|
-| `--color-bg-canvas` | `#FAF9F6` | `#1B1B19` | Warm archival paper / warm charcoal |
-| `--color-bg-surface` | `#FFFFFF` | `#22221F` | Popovers, inputs, elevated sheets |
-| `--color-bg-sidebar` | `#F3F2EE` | `#171715` | Inline-start & inline-end drawers |
+| `--color-bg-canvas` | `#FAF9F6` | `#1B1B19` | Warm archival paper / warm charcoal (never a cream sheet in dark mode) |
+| `--color-bg-surface` | `#FFFFFF` | `#22221F` | Popovers, inputs, elevated cards |
+| `--color-bg-sidebar` | `#F3F2EE` | `#171715` | Left drawer & right Inspector |
 | `--color-bg-hover` | `#ECEAE3` | `#2F2F2B` | Hover state on buttons & rows |
 | `--color-bg-active` | `#E4E1D8` | `#383732` | Pressed / active toolbar toggle |
 | `--color-border-subtle` | `#E7E5DE` | `#2C2C28` | Hairline dividers (decorative) |
 | `--color-border-default` | `#D8D5CC` | `#3A3934` | Panel edges, card borders |
-| **`--color-border-input` *(new)*** | **`#8A877E`** | **`#6F6D65`** | **3.41:1** on canvas (**3.21:1** sidebar) / **3.33:1** on canvas (**3.08:1** surface) (passes SC 1.4.11 ≥ 3:1) |
+| `--color-border-input` | `#8A877E` | `#6F6D65` | **3.41:1** on canvas / **3.08:1** on dark surface (SC 1.4.11 >= 3:1) |
 | `--color-text-primary` | `#1E1D1A` | `#EDEBE6` | **16.01:1** / **14.48:1** on canvas (AAA) |
 | `--color-text-secondary` | `#57554E` | `#B4B1A8` | **7.09:1** / **8.05:1** on canvas (AAA) |
-| **`--color-text-muted` *(updated)*** | **`#6B6860`** | `#86837A` | **5.28:1** on canvas, **4.97:1** on sidebar / **4.55:1** on canvas (AA) |
-| `--color-accent` | `#3B5B8A` | `#7EA6DE` | **6.54:1** / **6.90:1** on canvas; **6.89:1** white-on-accent / **6.90:1** dark-on-accent |
+| **`--color-text-muted` *(updated)*** | `#6B6860` | **`#928F86`** | **5.28:1** on canvas (**4.97:1** sidebar) / **4.93:1** on `#22221F` surface, **5.34:1** on canvas (AA) |
+| `--color-accent` | `#3B5B8A` | `#7EA6DE` | **6.54:1** / **6.90:1** on canvas |
 | `--color-accent-subtle` | `#EDF2F8` | `#222D3D` | Accent text on subtle: **6.12:1** / **5.56:1** (AA) |
 | `--color-chip-bg` / `--color-chip-text` | `#EEF2F7` / `#233B5E` | `#242E3D` / `#D5E4FA` | **10.05:1** / **10.64:1** (AAA) |
 | `--color-chip-invalid-bg` / `-text` | `#FDF2F2` / `#9B2C2C` | `#3A2222` / `#F5B8B8` | **6.87:1** / **8.68:1** (AA/AAA) |
@@ -154,80 +160,90 @@ Extends `docs/design/design-tokens.md` (v1.0.0) with two WCAG 2.2 AA fixes marke
 | `--color-focus-ring` | `#3B5B8A` | `#7EA6DE` | `2px solid`, `2px offset` (**6.54:1** / **6.90:1**) |
 
 ### 4.4 Iconography
-- **Recommended library:** **Lucide Icons** (`lucide-react`, **ISC License** — permissive, tree-shakeable, ~1,500+ icons, consistent `24×24` viewBox). *Alternative:* **Phosphor Icons** (**MIT License**, 6 weights if Duotone/Fill states are later desired).
-- **Stroke & sizing rules:** Use `1.75px` stroke weight at `16px` (inline buttons, status bar, metadata) and `18px` (top toolbar controls), `20px` (drawer tab icons). Never mix filled and outline icons in the same toolbar group except to indicate an active toggle state.
-- **Accessible targets:** Minimum `32×32px` hit target for desktop toolbar buttons (`36×36px` for primary actions), with `tooltip` showing label + platform-aware shortcut (e.g., `Bold (Ctrl+B)`).
+- **Library:** **Lucide Icons** (`lucide-react`, ISC License, `24×24` viewBox).
+- **Stroke & sizing:** `1.75px` stroke weight at `16px` (inline controls, popovers, status bar), `18px` (toolbar), `20px` (drawer tabs). Never mix filled and outline icons in the same toolbar group.
+- **Accessible targets:** Minimum `32×32px` hit target for desktop toolbar buttons, with tooltips showing label + platform-aware shortcut.
 
-### 4.5 Toolbar, Slash Menu, Command Palette, and Panel Rules
-- **Single-Row Top Toolbar (`44px`):** Strictly capped at **5 visual groups** separated by `1px` `--color-border-subtle` hairlines:
-  1. *Inline-start Drawer toggle* (Outline / Files / Library)
-  2. *Style Dropdown* (Body, Heading 1–4, Block Quote, Custom Named Styles)
-  3. *Inline Formatting* (Bold, Italic, Underline/Superscript, Footnote, Insert Citation)
-  4. *Paragraph & Direction* (Bullet/Numbered List, Align Start/Center/End/Justify, **Paragraph Direction LTR/RTL toggle**)
-  5. *Right-edge actions* (Live Typst Preview toggle, Inspector toggle, Focus Mode toggle)
-- **Floating Selection Bar:** Appears `8px` above a non-empty text selection only when the top toolbar is hidden (Focus Mode), offering Bold, Italic, Link, Footnote, Comment, and Citation.
-- **Slash Menu (`/`):** Opens on `/` at the start of an empty paragraph (or after whitespace) for keyboard-first insertion of Headings, Block Quote, Table, Figure, Equation, Callout, Footnote, Page Break, and R Code Cell. Closes immediately on `Esc` or space.
-- **Command Palette (`Cmd/Ctrl+K`):** Fuzzy-searches every formatting action, named Style, Page Setup preset, CSL style switch, and document heading.
-- **Inspector Drawer (Inline-end, `296px`):** Segmented tab header with 4 tabs:
-  - **Text:** Font role, line spacing (1.0 / 1.15 / 1.5 / 2.0 / exact), before/after spacing, first-line/hanging/start/end indent, keep-with-next, paragraph direction.
-  - **Styles:** Named paragraph styles (Body, Thesis Block Quote, Heading 1–4) with "Update Style from Selection" and reusable style sets.
-  - **Page Setup:** Paper size (A4 / Letter / Custom), orientation (Portrait / Landscape / Section Landscape), logical **Top / Bottom / Inside (Binding) / Outside** margins, columns, page numbering (position + Roman/Arabic style), headers & footers, heading numbering. Writes standard Quarto YAML.
-  - **Cited:** Live list of references cited in the active document (Zettlr-inspired) with CSL style switcher and missing-metadata warnings.
-- **Reference Library Panel (Inline-start drawer tab or expanded modal view):** Searchable global CSL-JSON library; filter by All / Cited in Doc / Incomplete Metadata; drag-or-click to cite; one-click RIS / BibTeX / CSL-JSON / DOI import; visual completeness badge per record (LIB-16); **citekeys stay hidden** (LIB-05).
+### 4.5 Toolbar, Source View, Code Trust, Shortcuts, and Panel Rules
 
-### 4.6 Inline Citation Popover Behaviour (Core Pain Point)
+#### Single-Row Top Toolbar (`44px`)
+Toolbar groups appear **strictly in this order**, left-to-right, separated by `1px` `--color-border-subtle` hairlines:
+1. **(a) Drawer button** *(post-M1b; toggles Left Drawer)*
+2. **(b) Style list:** `Normal text`, `Heading 1`–`Heading 6`
+3. **(c) Inline formatting:** `Bold`, `Italic`, `Strikeout`, `Inline code`, `Link` *(NO Underline button)*
+4. **(d) Block structure:** `Bulleted list`, `Numbered list`, `Quote`
+5. **(e) Paragraph direction:** three-way control — `Auto` / `Right-to-left` / `Left-to-right`
+6. **(f) Later milestones:** `Footnote`, `Cite`, and at the far right end `Preview` and `Inspector` (plus the document-level `R on` / `Not yet trusted` pill **only when the document contains code**)
+
+**Explicit exclusions from the toolbar:**
+- **No Underline button.**
+- **No Alignment buttons** (alignment belongs in `Inspector → Text`).
+- **No File commands, Undo, or Redo** (these live in the system menu bar).
+- **No app name/logo, Share, AI, cloud, account, comment, or Zotero buttons.**
+- **No tabs in the toolbar** (neither drawer tabs nor source/preview tabs).
+- **No Page View or Continuous/Page toggle.**
+
+#### Keyboard Shortcuts (Bound by Physical `KeyboardEvent.code`)
+All shortcuts bind to physical keys so they work identically on English, Hebrew, and Arabic keyboard layouts:
+
+| Action | Shortcut | Physical Key | Notes |
+|---|---|---|---|
+| Bold / Italic / Strikeout | `Ctrl/Cmd+B` / `I` / `Shift+X` | `KeyB`, `KeyI`, `KeyX` | Standard formatting |
+| Insert / Edit Link | `Ctrl/Cmd+K` | `KeyK` | Opens inline link popover beside selection (no modal) |
+| Insert Citation | `Ctrl/Cmd+Shift+F8` (also `[[`, `\\`, `[@`) | `F8` | Non-modal inline citation popover |
+| Toggle Source View | `Ctrl/Cmd+Shift+F4` | `F4` | Document-wide or active-block `Show source` / `Hide source` |
+| Command Palette *(later milestone)* | **`Ctrl/Cmd+Shift+P`** | `KeyP` | **Chosen because `Ctrl/Cmd+K` is now reserved for Links.** Does not clash with `F8` (Citations), `F4` (Source view), or standard OS/app menu shortcuts (`Ctrl/Cmd+P` is Print, Page Setup lives in the Inspector, and Tauri has no browser Private Window). Familiar to researchers using VS Code, Positron, and Obsidian. |
+
+#### Markdown Never Appears on Screen (Except `Show source`)
+- Writers never see raw Markdown syntax (`#`, `**`, `---`, backtick fences, pipe tables, or YAML frontmatter) in normal editing.
+- **Document Settings Card (M1b):** Rendered at the top of the canvas with read-only `Title`, `Language` (`Hebrew / Arabic / English`), `Direction` (`Auto / Right-to-left / Left-to-right`), and a quiet `Show source` button. No raw YAML visible.
+- **Locked Blocks (M1b):** Tables, callouts, images with captions, equations, and code cells render formatted with a quiet lock indicator (e.g., `Table: can't be edited here yet`) and a `Show source` button. Clicking `Show source` expands the block's raw text **in place** in a `dir="ltr"` monospace box with a `Hide source` button.
+- **Unreadable Blocks (M1b):** Any block the editor cannot parse shows one calm, neutral (non-red, non-error) card: `This part can't be shown` with a `Show source` button.
+
+#### R Code Trust & Execution (M2b)
+- The toolbar status pill (`Not yet trusted` in amber, or `R on` in green) appears **only when the document contains executable code**. Documents with no code show no R pill.
+- **One switch per document** turns R execution on or off. There is **no per-cell `Silence` switch**.
+- **First-open Trust Banner:** Shown inline directly beneath the toolbar (never a modal dialog). Copy: `This document contains R code. Run it?` with primary button **`Run code`**, secondary button **`Don't run`**, and quiet `Details` link.
+
+#### Drawers, Slash Menu, and Deferred Features
+- **Left Drawer (always on the left):** Exactly two tabs — **`Outline`** (arrives soon after M1b, alongside word count) and **`Library`** (M4; multi-script searchable CSL-JSON bibliography with RIS/BibTeX/DOI import and completeness status; citekeys stay hidden). **No `Files` tab.**
+- **Right Inspector (always on the right, `296px`):** Four tabs — **`Text`** (font, size, line spacing, **alignment**, spacing, paragraph direction), **`Styles`** (named styles + update to match), **`Page Setup`** (paper size, orientation, logical `Inside (Binding)` / `Outside` margins, page numbers, CSL style, Typst PDF export), and **`Cited`** (references cited in the active document).
+- **Slash Menu (`/`, M5):** Compact non-modal menu at the start of an empty paragraph for inserting headings, quotes, callouts, tables, footnotes, citations, and R code blocks. Replaces the legacy Block Palette.
+- **Removed / Deferred:** **Comments are removed.** **Focus Mode**, the **Floating Selection Bar**, and the **Command Palette (`Ctrl/Cmd+Shift+P`)** are deferred to a **later** milestone.
+
+### 4.6 Inline Citation Popover & Chip Behaviour
 Follows **ADR-0001** and `docs/design/rtl-rules.md`:
-- **Triggers:** Primary: **`[[`** or **`\\`** (zero-Shift on English, Hebrew, and Arabic keyboards). Secondary (always active): **`[@`** and **`Ctrl/Cmd+Shift+F8`** (physical key binding), plus toolbar Insert Citation button.
-- **Non-modal placement:** Floating popover (`--z-picker: 60`, width `380px`, max-height `320px`, `--shadow-md`) anchored `6px` below the caret. In LTR paragraphs, align popover `inline-start` to `caretRect.left`; in RTL paragraphs, align `inline-start` (right edge) to `caretRect.right`. Clamp `12px` from viewport edges; flip above the caret if insufficient vertical space.
-- **Phase 1 — Search-as-you-type:** Typing immediately filters the global CSL-JSON library across author (including Hebrew/Arabic names and transliterations), title, year, and journal. Results show: **Author (Year)** (13 px medium) + **Title** (12 px muted, 1-line ellipsis) + completeness warning dot if required fields are missing. `↑`/`↓` moves selection; `Esc` dismisses and restores the literal typed characters (ADR-0001: typing `[[` for another reason never steals text).
-- **Phase 2 — Inline Locator Entry (No Leaving the Line!):**
-  - Pressing **`Enter`** or **`Tab`** selects the source and **stays inside the same inline popover** with the cursor focused in a compact inline **Locator / Modifier strip**: `[Said 1978 ×]  p. [ 45 | ]  [+ Add cite]  [Suppress author]  [Prefix/Suffix ▾]`.
-  - Typing a bare number (e.g., `45` or `45-48`) automatically populates the page locator; typing `ch. 3` or `sec. 2` parses the locator label.
-  - Pressing **`Enter`** commits the citation chip `(Said 1978, 45)` into the prose and returns the caret immediately after the chip in the paragraph's active direction.
-  - Pressing **`+`** or **`;`** starts a **multi-cite** search inside the same popover (e.g., `(כהן 2021; Said 1978, 45)`), with each cite isolated in its own `<bdi dir="auto">` inside the chip.
-- **Preview & Edit:** Clicking (or pressing `Enter` while focused on) an existing citation chip re-opens the exact same anchored popover pre-populated with its sources, locators, prefix/suffix, and suppress-author toggle, plus a live CSL-formatted preview line at the bottom of the popover. Invalid/missing references render in `--color-chip-invalid-*` with a one-click "Link or Add Reference" action.
+- **Chip format:** Citations always render as **`(Said 1978, 45)`** with **both parentheses inside the chip**, sitting **inline inside the sentence** (never on a line of its own). In Hebrew and Arabic prose, trailing punctuation (period, comma, semicolon) stands directly to the **LEFT** of the chip, with **no punctuation before it**.
+- **Triggers:** Primary: `[[` or `\\` (zero-Shift on English, Hebrew, and Arabic keyboards). Secondary: `[@`, `Ctrl/Cmd+Shift+F8`, and the toolbar `Cite` button.
+- **Phase 1 — Search-as-you-type:** Non-modal popover (`--z-picker: 60`, width `380px`, max-height `320px`) anchored `6px` below the caret. In LTR paragraphs, align the popover's **left edge** to the caret; in RTL paragraphs, align the popover's **right edge** to the caret. Pressing `Esc` dismisses and restores the literal typed characters.
+- **Phase 2 — Inline Locator Entry (On the Document Line):**
+  - After selecting a source with `Enter` or `Tab`, **the writer keeps typing on the document line inside the chip being made** (e.g., `(Said 1978, 45|)`). **Focus never moves to an input field inside the popover.**
+  - Directly beneath the active chip, a compact read-only preview popover shows the live formatted output (`Preview: (Said 1978, 45)`) and quiet keyboard hints (`Enter to insert · ; to add source`).
+  - Pressing `Enter` commits the chip and leaves the caret immediately after it in the paragraph's active direction.
+- **Invalid / Unresolved Citations:** A citation whose source is missing from the library renders as **`(khalidi1997?)`** in `--color-chip-invalid-*` (because the editor does not know its author or year). Clicking it opens a compact popover: `Reference not found in library`, with `Link or Add Reference` and `Remove citation`.
 
-### 4.7 RTL Mirroring Rules (Hebrew & Arabic)
-Grounded in Material Design 3 Bidirectionality, Apple HIG Right-to-Left, and `docs/design/rtl-rules.md`:
+### 4.7 RTL & Bidirectionality Rules (Document Content Only — No UI Mirroring)
+**Core rule:** The app's own interface is **English-only and always left-to-right**. Drawers, tabs, and the toolbar **never mirror** when opening a Hebrew or Arabic document. Only the document's content runs right-to-left.
 
-| Category | Mirrors in RTL UI? | Concrete Rule |
+| Category | Behaviour in Hebrew / Arabic Documents | Concrete Rule |
 |---|---|---|
-| **Shell layout & drawers** | **Yes** | Use CSS logical properties exclusively (`margin-inline-start`, `padding-inline-end`, `border-inline-start`, `inset-inline-start`). Navigation/Library drawer moves to the right; Inspector moves to the left. |
-| **Directional navigation icons** | **Yes** | Back/forward arrows, indent/outdent, sidebar-collapse chevrons, list-bullet alignment, and "Align Start / Align End" icons mirror horizontally (`transform: scaleX(-1)` or dedicated RTL glyph). |
-| **Progress bars, sliders, tabs** | **Yes** | Reading order and tab sequence flow right-to-left; slider fills from right to left. |
-| **Paragraphs & mixed-script citations** | **Per-paragraph** | First-strong character detection sets `dir="rtl"` or `dir="ltr"` per paragraph; explicit override always wins. Multi-cite chips inherit the surrounding paragraph's `dir` while each inner cite uses `<bdi dir="auto">`. |
-| **Page Setup margins** | **Logical** | Label margins **Inside (Binding)** and **Outside** (never Left/Right for binding), mapping cleanly to Quarto/Typst `margin.inside` / `margin.outside`. |
-| **Numbers, dates, page ranges** | **Do NOT mirror digits** | Western Arabic numerals (`1978`, `45–48`) always read left-to-right; never flip digit glyphs. |
-| **Code cells, math, URLs, DOIs** | **Do NOT mirror** | Always `dir="ltr"` with `unicode-bidi: isolate`. |
-| **Media & playback controls** | **Do NOT mirror** | Play/pause/scrubbing controls (if ever embedded) stay LTR per Apple HIG & Material Design 3 (explicitly noted for Hebrew). |
-| **Symmetric icons, clocks, checkmarks, brand logos** | **Do NOT mirror** | Magnifying glass (optional/usually kept), checkmark, bold/italic/underline letters (localize or keep standard glyphs without flipping), undo/redo arrows follow OS convention (mirror circular arrows only when directional). |
-| **Keyboard shortcuts** | **Physical key** | Bind `Ctrl/Cmd+B`, `I`, `Z`, `S`, `K`, `Shift+F8` via `KeyboardEvent.code` so shortcuts work identically on English, Hebrew, and Arabic keyboard layouts. |
+| **App chrome (toolbar, drawers, Inspector, menus)** | **Never mirrors (always LTR)** | Left drawer stays on the left (`Outline` then `Library`). Right Inspector stays on the right. Toolbar starts at the left. Labels stay in English. |
+| **Paragraph direction** | **Per-paragraph RTL/LTR** | First-strong character detection sets `dir="rtl"` or `dir="ltr"` per paragraph when set to `Auto`; explicit `Right-to-left` / `Left-to-right` override always wins. |
+| **Block quotes** | **RTL bar on the RIGHT** | Vertical quote accent bar renders on the right edge (`border-inline-start`) of RTL quotes and on the left edge of LTR quotes. |
+| **Lists (bulleted & numbered)** | **Markers on the RIGHT** | Bullets and numbers sit at the right edge of RTL list items; indentation grows leftward. |
+| **Tables** | **Column 1 on the RIGHT** | In RTL tables, the first column starts at the right edge and columns flow right-to-left. |
+| **Mixed-script citations & punctuation** | **Bidi-isolated chips; punctuation on LEFT** | Each citation chip inherits the surrounding paragraph's direction while wrapping each inner cite in `<bdi dir="auto">`. In Hebrew/Arabic sentences, punctuation after a chip sits directly to its **left**, with none before it. |
+| **Inline popover alignment** | **Right edge aligned to caret in RTL** | In LTR paragraphs, anchor popover's left edge to `caretRect.left`. In RTL paragraphs, anchor popover's **right edge** to `caretRect.right`. |
+| **Page Setup margins** | **Logical** | Label binding margins `Inside (Binding)` and `Outside`, mapping cleanly to Quarto/Typst `margin.inside` / `margin.outside`. |
+| **Numbers, dates, page ranges** | **Do NOT mirror digits** | Western numerals (`1978`, `45–48`) always read left-to-right. |
+| **Code cells, `Show source`, math, URLs, DOIs** | **Always LTR** | Always `dir="ltr"` with `unicode-bidi: isolate`. |
+| **Keyboard shortcuts** | **Physical key** | Bind via `KeyboardEvent.code` so `Ctrl/Cmd+B/I/K`, `Ctrl/Cmd+Shift+F4/F8/P` work identically on English, Hebrew, and Arabic keyboards. |
 
 ---
 
-## 5. Image-Generation Prompts for Key Screens
+## 5. Reference Mockups & Prompts
 
-All 6 prompts share a unified visual language: **Direction A ("Scholarly Paper & Inspector")**, warm archival paper (`#FAF9F6`), charcoal ink (`#1E1D1A`), muted scholarly slate-blue accent (`#3B5B8A`), Lucide `1.75px` thin-stroke icons, crisp IBM Plex Sans UI chrome, and Noto Serif / Noto Serif Hebrew prose.
-
-### Prompt 1 — Main Editor (LTR, Light Mode)
-> High-resolution desktop macOS/Linux application UI mockup of a calm, scholarly visual document editor in light mode, 16:10 widescreen (1440×900). Warm off-white paper canvas (#FAF9F6) centered with a comfortable 66-character prose column in Noto Serif (#1E1D1A) showing an academic humanities article titled "Ottoman Provincial Archives and Modern Historiography", with crisp headings, a single-spaced indented block quote, and subtle slate-blue inline citation chips (#EEF2F7 background, #233B5E text) reading "(Said 1978, 45)" and "(Hourani 1991, 112–115)". Top single-row minimalist toolbar (44px, #F3F2EE with #E7E5DE hairline) containing thin-stroke 1.75px slate icons: sidebar toggle, "Body Text" style dropdown, Bold, Italic, Footnote, Cite, List, Alignment, LTR/RTL toggle, and right-aligned Preview, Inspector, and Focus Mode icons. Collapsible left sidebar (260px, #F3F2EE) showing a clean Document Outline in IBM Plex Sans (#57554E) with active section highlighted in soft slate-blue (#EDF2F8). Right inspector collapsed for serene drafting. Whisper-quiet 28px bottom status bar showing "2,418 words · LTR · Chicago 17th (Author-Date) · Typst Ready". Clean, editorial, Apple Pages meets iA Writer aesthetic, zero raw markdown syntax, no clutter, photorealistic crisp vector UI rendering.
-
-### Prompt 2 — Main Editor (RTL Hebrew, Light Mode, Mixed-Script Citations)
-> High-resolution desktop application UI mockup of a scholarly visual document editor in full right-to-left (RTL) Hebrew mode, light theme, 16:10 widescreen (1440×900). Completely mirrored interface: collapsible Document Outline sidebar (260px, #F3F2EE) docked on the RIGHT edge listing Hebrew section headings in IBM Plex Sans Hebrew; clean single-row top toolbar (44px) mirrored right-to-left with active "RTL" direction toggle highlighted in muted slate-blue (#3B5B8A). Centered warm paper canvas (#FAF9F6) displaying an academic Middle Eastern Studies paper in Noto Serif Hebrew (#1E1D1A, generous 1.75 line height) with crisp right-aligned Hebrew prose and cleanly isolated mixed-script inline citation chips (#EEF2F7 fill, #233B5E text) reading "(כהן 2021; Said 1978, 45)" and "(אל-ג'ברתי 1805, 88)". Subtle footnote superscript "1" and clean footnote separator at the bottom of the prose column. Bottom status bar (28px) mirrored right-to-left showing Hebrew word count, "RTL · עברית", "Chicago Notes", and green "Typst PDF" ready badge. Calm editorial craft, razor-sharp Hebrew typography, zero raw markdown or bidirectional glitches.
-
-### Prompt 3 — Inline Citation Picker Open (Non-Modal, Locator Entry Active)
-> Close-up high-resolution desktop UI mockup of a calm scholarly visual editor in light mode (#FAF9F6 warm paper canvas, Noto Serif prose #1E1D1A) showing the non-modal inline citation popover anchored directly beneath the text caret mid-sentence. In the prose line: "...challenges earlier colonial framings of the Levant " followed by a crisp floating white popover card (#FFFFFF, 380px wide, 8px border radius, soft warm drop shadow, #D8D5CC border). Top of the popover shows the inline composer strip: a selected slate-blue source pill "Said 1978 ×", an active focused page locator input box reading "p. 45|" with a slate-blue 2px focus ring (#3B5B8A), and compact pill buttons "+ Add cite" and "Suppress author". Below the strip, a subtle hairline divider separates three matching library results in IBM Plex Sans ("Said, E. (1978) — Orientalism", "Hourani, A. (1991) — A History of the Arab Peoples", "Khalidi, R. (1997) — Palestinian Identity") with year and journal metadata in warm muted stone (#6B6860), and a bottom live CSL preview bar reading "Preview: (Said 1978, 45) · Enter to insert". No dimmed backdrop, no modal window, ultra-crisp editorial UI.
-
-### Prompt 4 — Page Setup Inspector Panel Open
-> High-resolution desktop application UI mockup of a scholarly visual editor in light mode (1440×900) with the right-hand contextual Inspector drawer (296px, #F3F2EE) open to the "Page Setup" tab, inspired by Apple Pages. Segmented tab bar at the top of the inspector shows "Text | Styles | Page Setup (active, #3B5B8A underline) | Cited". Inside Page Setup, neatly grouped controls in IBM Plex Sans (13px) with crisp #FFFFFF inputs and #8A877E borders: "Paper Size" dropdown ("A4 — 210 × 297 mm"), Orientation segmented buttons (Portrait active / Landscape), "Margins (Logical)" 2×2 tabular-numeral grid labeled "Top: 2.5 cm", "Bottom: 2.5 cm", "Inside (Binding): 3.2 cm", "Outside: 2.5 cm", "Columns" selector (1 / 2), "Page Numbers" toggle with "Bottom Outside · Roman front matter" dropdown, and "RTL Mirrored Layout" toggle switch. Center canvas (#FAF9F6) displays the document in subtle Page View showing the live binding margin adjustment on a crisp white A4 sheet with soft elevation shadow. Calm, precise, Word-level layout power without Ribbon clutter.
-
-### Prompt 5 — Reference Library Panel (Global RIS/CSL-JSON Manager)
-> High-resolution desktop application UI mockup of a scholarly visual editor in light mode (1440×900) with the left Reference Library panel expanded to 340px (#F3F2EE sidebar) beside the warm paper writing canvas (#FAF9F6). Top of the Library panel shows a clean search bar ("Search author, title, year..."), a primary slate-blue "+ Import (RIS / BibTeX / DOI)" button (#3B5B8A), and filter pills ("All 142", "Cited in Doc 18", "Needs Review 2"). Below, a scrollable list of scholarly references in IBM Plex Sans — mixing English, Hebrew, and Arabic entries ("Said, Edward W. · 1978 — Orientalism", "כהן, אורי · 2021 — ההיסטוריה החברתית של המזרח התיכון", "حوراني، ألبرت · 1991 — تاريخ الشعوب العربية") — each card showing source type badge (Book, Journal Article), a green verified metadata dot (#256D3B) or amber incomplete-field badge (#945E0B, "Missing publisher"), and a subtle hover "Cite" action. Citekeys are completely hidden. Selected entry shows a clean inline metadata preview footer at the bottom of the drawer. Crisp, calm, academic Zotero-meets-Bear craft.
-
-### Prompt 6 — Dark Mode (Scholarly Warm Obsidian, Split Typst PDF Preview)
-> High-resolution desktop application UI mockup of a scholarly visual document editor in warm dark mode, 16:10 widescreen (1440×900). Warm charcoal canvas (#1B1B19) with parchment off-white Noto Serif prose (#EDEBE6) on the left half and a split Live Typst PDF Preview pane on the right half (#171715 backdrop framing a crisp rendered scholarly PDF page with footnotes and bibliography). Top single-row toolbar (44px, #171715, #2C2C28 hairline) with muted light-stone icons (#B4B1A8) and active Preview icon highlighted in soft sky-slate accent (#7EA6DE). Inline citation chips in the editor rendered in deep slate (#242E3D fill, #3B4E6B border, #D5E4FA text) reading "(Said 1978, 45)". Subtle inline amber trust-status pill in the toolbar and quiet bottom status bar (#171715, #86837A text) reading "3,104 words · Typst PDF synced · 120 ms". Eye-friendly warm obsidian dark aesthetic, zero neon glow, high readability, WCAG AA contrast throughout.
-
----
+All milestone-indexed reference mockups, their exact generation prompts (`.txt`), and known visual deviations are maintained in `docs/design/mocks/README.md`. Every image is illustrative; where an image deviates from Section 4 above, **the written rules win**.
 
 ## 6. Sources
 
