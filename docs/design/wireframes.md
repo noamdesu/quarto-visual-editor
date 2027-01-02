@@ -2,7 +2,7 @@
 
 Replaces the legacy Block Palette / source-tab wireframes. All layouts follow `docs/design/ui-design-language.md` (revised 2027-01-02):
 - **English-only LTR interface, never mirrored.** Left drawer stays on the left; Inspector stays on the right; toolbar starts at the left. Only document text runs RTL.
-- **No Block Palette, no source/preview tabs, no Page View.** Source view is strictly the `Show source` command (`Ctrl/Cmd+Shift+F4` or per-block `Show source` / `Hide source`).
+- **No Block Palette, no source/preview tabs, no Page View.** Each block has `Show source` / `Hide source`. `Ctrl/Cmd+Shift+F4` shows the whole document's source (CORE-04, M3).
 - **No File/Undo/Redo buttons in the toolbar** (these live in the OS system menu bar). **No Underline button.** Alignment lives in `Inspector → Text`.
 
 ---
@@ -36,7 +36,7 @@ Replaces the legacy Block Palette / source-tab wireframes. All layouts follow `d
 ```
 
 ### M1b Inline States
-- **Locked block (Table / Callout / Image / Equation / Code):** Formatted block with quiet label (`Table: can't be edited here yet`) and `Show source`. Clicking `Show source` replaces the block in place with a `dir="ltr"` monospace box and `Hide source`.
+- **Locked block (Table / Callout / Image / Equation / Code):** Formatted block with a label that says what it is (`Table: can't be edited here yet`) and `Show source`. Clicking `Show source` replaces the block in place with a `dir="ltr"` monospace box, where it can be edited, and `Hide source`.
 - **Unreadable block:** Single calm neutral card (not red, not an error): `This part can't be shown` + `Show source`.
 - **Footnote popover:** Small read-only popover anchored beside the superscript footnote number.
 - **Link popover (`Ctrl/Cmd+K`):** Compact non-modal popover beside selected text with URL field, `Apply`, and `Remove link`.
@@ -68,6 +68,8 @@ Replaces the legacy Block Palette / source-tab wireframes. All layouts follow `d
 +----------------------------------------------------------------------------------+
 ```
 
+This is how the window looks at the end of M2b, with two exceptions: the `Library` tab comes in M4, and the `Fn` button in M5.
+
 ### Citation Entry (Two-Phase, Non-Modal, On the Document Line)
 1. **Trigger (`[[`, `\\`, `[@`, `Ctrl/Cmd+Shift+F8`):** Opens floating search popover directly below caret. In LTR paragraphs, left edge aligns with caret; in RTL paragraphs, **right edge aligns with caret**.
 2. **Inline locator entry:** After choosing a source, the writer keeps typing **on the document line inside the chip** — e.g. `(Said 1978, 45|)`. Focus never moves to a field in the popover. A compact read-only preview popover below shows `Preview: (Said 1978, 45)`.
@@ -93,13 +95,13 @@ Replaces the legacy Block Palette / source-tab wireframes. All layouts follow `d
 | [Outline] [Library] |                               | [Text][Styles][Page][Cited]|
 | ------------------- |  Warm paper canvas (~66ch)    | -------------------------- |
 |  [Search library..] |                               | Text: Font, Size, Leading, |
-|  Said (1978)        |  Typing "/" on an empty line  |   Alignment (L/C/R/J),     |
+|  Said (1978)        |  Typing "/" on an empty line  |   Alignment (Start/End..),|
 |  כהן (2021) (RTL)   |  opens compact slash menu:    |   Direction, Spacing       |
 |  الجبرتي (1805)     |  +----------------------+     | Styles: Named styles +     |
 |                     |  | H1 / H2 / Quote      |     |   Update to match          |
 |  (Import dialog:    |  | Callout / Table      |     | Page Setup: A4/Letter,     |
 |   RIS/BibTeX/DOI)   |  | Footnote / Citation  |     |   Inside (Binding)/Outside |
-|                     |  | R Code Block         |     |   margins, CSL, Typst PDF  |
+|                     |  | R Code Block         |     |   margins, page numbers    |
 |                     |  +----------------------+     | Cited: Refs in this doc    |
 +---------------------+-------------------------------+----------------------------+
 ```

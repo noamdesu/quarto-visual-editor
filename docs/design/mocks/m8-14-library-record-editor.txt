@@ -1,0 +1,11 @@
+A desktop writing app with a reference record editor in the left drawer and the document on the rest of the window. Exactly ONE thin horizontal toolbar across the top, warm light grey, with small compact controls all on the same single line, starting at the far left: a sidebar icon, a dropdown labeled "Normal text", then compact formatting buttons B (bold), I (italic), a letter S with a line through its middle (strikethrough), an inline-code icon, a link chain icon; then a bulleted-list icon, a numbered-list icon, a quotation-mark icon; then one small segmented direction selector "Auto | RTL | LTR" with Auto highlighted; then a footnote icon and a "Cite" icon; at the far right of this same single line are a Preview eye icon and an Inspector panel icon. The area directly beneath this toolbar is the main content.
+Below the toolbar, the left drawer is warm light grey and about 30% of the window width. At the top of this drawer are two tabs, "Outline" and "Library" (Library active). Inside the drawer: a back link "‹ Library", and one single amber outlined badge reading "2 fields missing" — this is the only status badge. Form fields with small labels and white inputs:
+"Type": dropdown "Book"
+"Authors": "Said, Edward W."
+"Title": "Orientalism"
+"Year": "1978"
+"Publisher": empty input with amber border and small amber text "Required for this citation style"
+"Place": "New York"
+"ISBN": empty input
+Bottom of the drawer: "Cancel" and slate-blue "Save".
+Center document, serif: heading "Reading Orientalism", paragraph "Edward Said's Orientalism remains one of the foundational critiques of Western writing about the Middle East. His work opened new debates among historians of the Levant and Egypt." Flat crisp vector UI mockup of a calm desktop scholarly writing app, light mode, widescreen, no device frame. English-only interface always laid out left to right. Warm off-white continuous paper canvas, warm light grey panels, muted slate-blue accent, serif document prose, sans-serif interface. The toolbar contains only formatting controls.

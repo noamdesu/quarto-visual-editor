@@ -1,0 +1,12 @@
+A desktop writing app showing a Hebrew document in an English interface. Exactly ONE thin horizontal toolbar across the top, warm light grey, with small compact controls all on the same single line, starting at the far left: a sidebar icon, a dropdown labeled "Normal text", then compact formatting buttons B (bold), I (italic), a letter S with a line through its middle (strikethrough), an inline-code icon, a link chain icon; then a bulleted-list icon, a numbered-list icon, a quotation-mark icon; then one small segmented direction selector "Auto | RTL | LTR" with Auto highlighted; then a footnote icon and a "Cite" icon; at the far right of this same single line are a Preview eye icon and an Inspector panel icon. The area directly beneath this toolbar is the main content.
+Below the toolbar, on the left, a narrow warm light-grey drawer: two tabs side by side at its top, "Outline" (active) on the left and "Library" on the right.
+Center: warm off-white continuous canvas. One short Hebrew paragraph near the top, right-aligned, large serif text. The paragraph is a single right-aligned line. Visual order from left to right on that line: a thin vertical text caret, two opening square brackets [[, then the Hebrew words "נמלי הים התיכון".
+Read from right to left, the line is: נמלי הים התיכון [[
+The caret is at the left end of this Hebrew line, in the middle of the screen.
+Directly beneath the caret floats a white rounded popover. The popover's RIGHT edge is exactly aligned under the caret, and the whole popover extends to the LEFT from that edge.
+The popover lists three references:
+"Cohen (2021) — Social History" (highlighted pale slate blue)
+"Said (1978) — Orientalism"
+"Hourani (1991) — Arab Peoples"
+The only square brackets anywhere in the image are the two opening brackets [[ just before the caret. The document contains only this one Hebrew line.
+In the toolbar, the third formatting button is a plain letter S with a horizontal line through its middle. Flat crisp vector UI mockup of a calm desktop scholarly writing app, light mode, widescreen, no device frame. English-only interface always laid out left to right. Warm off-white continuous paper canvas, warm light grey panels, muted slate-blue accent, serif document prose, sans-serif interface. The toolbar contains only formatting controls.

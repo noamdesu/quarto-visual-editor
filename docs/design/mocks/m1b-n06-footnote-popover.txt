@@ -1,0 +1,8 @@
+A desktop writing app showing an English article about the nineteenth-century Ottoman reforms. Single thin warm light-grey toolbar across the top. From the far left, four groups only: dropdown "Normal text"; bold B, italic I, strikethrough S (a horizontal line through the middle of the S), inline-code icon, link chain icon; bulleted-list icon, numbered-list icon, quotation-mark icon; one direction selector "Auto | RTL | LTR" in which the first segment, Auto, has a slate-blue background. The rest of the toolbar to its right is empty.
+Centered warm off-white canvas, large serif text. Heading: "Ottoman Provincial Reforms".
+One paragraph:
+"The Tanzimat reforms created new provincial councils in Damascus and Beirut.¹ These councils brought local notables into regional administration."
+There is exactly one footnote marker in the paragraph: a single small plain slate-blue superscript digit 1 immediately after the word Beirut and its period. It is plain raised text, without a badge or background.
+Below the paragraph floats a small white rounded popover with a soft shadow. The popover contains only this read-only text:
+"On the Tanzimat provincial councils, see Hourani, A History of the Arab Peoples, 1991, pp. 271–278."
+Flat crisp vector UI mockup of a calm desktop scholarly writing app, light mode, widescreen, no device frame. English-only interface always laid out left to right. Warm off-white continuous paper canvas, warm light grey panels, muted slate-blue accent, serif document prose, sans-serif interface. The toolbar contains only formatting controls.

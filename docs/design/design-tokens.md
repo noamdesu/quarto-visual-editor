@@ -1,6 +1,6 @@
 # Design Tokens — Quarto Visual Editor: every visual token for light and dark themes, as tables and copy-paste CSS.
 
-Token set **Quarto Visual Editor Design Tokens**, version 1.0.0, updated 2026-12-30. Calm, paper-first, muted scholarly palette with day-one RTL logical tokens.
+Token set **Quarto Visual Editor Design Tokens**, version 1.1.0, updated 2027-01-02. Calm, paper-first, muted scholarly palette with day-one RTL logical tokens.
 
 Light is the default theme. Dark applies when the root element has `data-theme="dark"`, or when the system prefers dark and the root does not have `data-theme="light"`. Under `prefers-reduced-motion: reduce`, all motion durations become 0 ms. See `typography.md`, `rtl-rules.md`, and `component-specs.md` for usage.
 
@@ -86,9 +86,10 @@ Light is the default theme. Dark applies when the root element has `data-theme="
 | `themes.*.color.borderSubtle` | `--color-border-subtle` | `#E7E5DE` | `#2C2C28` |
 | `themes.*.color.borderDefault` | `--color-border-default` | `#D8D5CC` | `#3A3934` |
 | `themes.*.color.borderStrong` | `--color-border-strong` | `#BCB8AC` | `#525049` |
+| `themes.*.color.borderInput` | `--color-border-input` | `#8A877E` | `#6F6D65` |
 | `themes.*.color.textPrimary` | `--color-text-primary` | `#1E1D1A` | `#EDEBE6` |
 | `themes.*.color.textSecondary` | `--color-text-secondary` | `#57554E` | `#B4B1A8` |
-| `themes.*.color.textMuted` | `--color-text-muted` | `#7E7B72` | `#86837A` |
+| `themes.*.color.textMuted` | `--color-text-muted` | `#6B6860` | `#928F86` |
 | `themes.*.color.textDisabled` | `--color-text-disabled` | `#A6A39A` | `#5C5A54` |
 | `themes.*.color.accent` | `--color-accent` | `#3B5B8A` | `#7EA6DE` |
 | `themes.*.color.accentHover` | `--color-accent-hover` | `#2F4A73` | `#95B8E8` |
@@ -297,9 +298,10 @@ Paste this block into the root stylesheet (for example `src/styles/tokens.css`).
   --color-border-subtle: #E7E5DE;
   --color-border-default: #D8D5CC;
   --color-border-strong: #BCB8AC;
+  --color-border-input: #8A877E;
   --color-text-primary: #1E1D1A;
   --color-text-secondary: #57554E;
-  --color-text-muted: #7E7B72;
+  --color-text-muted: #6B6860;
   --color-text-disabled: #A6A39A;
   --color-accent: #3B5B8A;
   --color-accent-hover: #2F4A73;
@@ -347,9 +349,10 @@ Paste this block into the root stylesheet (for example `src/styles/tokens.css`).
   --color-border-subtle: #2C2C28;
   --color-border-default: #3A3934;
   --color-border-strong: #525049;
+  --color-border-input: #6F6D65;
   --color-text-primary: #EDEBE6;
   --color-text-secondary: #B4B1A8;
-  --color-text-muted: #86837A;
+  --color-text-muted: #928F86;
   --color-text-disabled: #5C5A54;
   --color-accent: #7EA6DE;
   --color-accent-hover: #95B8E8;
@@ -398,9 +401,10 @@ Paste this block into the root stylesheet (for example `src/styles/tokens.css`).
     --color-border-subtle: #2C2C28;
     --color-border-default: #3A3934;
     --color-border-strong: #525049;
+    --color-border-input: #6F6D65;
     --color-text-primary: #EDEBE6;
     --color-text-secondary: #B4B1A8;
-    --color-text-muted: #86837A;
+    --color-text-muted: #928F86;
     --color-text-disabled: #5C5A54;
     --color-accent: #7EA6DE;
     --color-accent-hover: #95B8E8;
