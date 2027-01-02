@@ -6,6 +6,8 @@ const isSame = (a: Mark, b: Mark) => a.name === b.name && a.delimiter === b.deli
 const marksOf = (piece: Piece | undefined): readonly Mark[] => piece?.marks ?? [];
 const has = (piece: Piece | undefined, mark: Mark) => marksOf(piece).some((other) => isSame(other, mark));
 
+const isSpace = (piece: Piece | undefined) => isBlank(piece) || isLineEnd(piece) || isHardBreak(piece);
+
 /** Formatted text from its first delimiter to its last. */
 interface Span { mark: Mark; open: Piece; close: Piece }
 
@@ -19,7 +21,8 @@ export function delimit(list: Piece[]): Piece[] {
   const delimiter = ({ delimiter: source }: Mark, opens: boolean): Piece => ({ text: '', source, protected: true, delimiter: true, opens });
   for (let i = 0; i <= parts.length; i += 1) {
     while (open.some(({ mark }) => !has(parts[i], mark))) written.push(open.pop()!.close);
-    const starting = marksOf(parts[i]).filter((mark) => !open.some((span) => isSame(span.mark, mark)))
+    // Formatting that is opened again after another ended waits for the text.
+    const starting = (isSpace(parts[i]) ? [] : marksOf(parts[i])).filter((mark) => !open.some((span) => isSame(span.mark, mark)))
       .map((mark) => ({ mark, end: endOf(parts, i, mark) }));
     // The longest goes outside. Where two are as long, the order is that of the file.
     const before = parts.slice(i, Math.max(i, ...starting.map(({ end }) => end))).find(({ origin }) => marksOf(origin).length > 1)?.origin;
@@ -46,7 +49,6 @@ function endOf(parts: Piece[], from: number, mark: Mark): number {
 /** Blanks and line breaks at the edge of formatted text stand outside it, where Quarto needs them. */
 function withoutEdges(list: Piece[]): Piece[] {
   const parts = list.map((piece) => ({ ...piece }));
-  const isSpace = (piece: Piece | undefined) => isBlank(piece) || isLineEnd(piece) || isHardBreak(piece);
   for (const step of [1, -1]) {
     for (let i = step === 1 ? 0 : parts.length - 1; parts[i]; i += step) {
       if (isSpace(parts[i])) parts[i]!.marks = marksOf(parts[i]).filter((mark) => has(parts[i - step], mark));

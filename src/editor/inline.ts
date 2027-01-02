@@ -26,11 +26,11 @@ export type MarkName = 'strong' | 'emphasis' | 'strikeout' | 'superscript' | 'su
 export interface Mark { name: MarkName; delimiter: string }
 
 /** The marks each delimiter stands for. Quarto 2 refuses three stars. */
-const MARKS = new Map<string, MarkName>([
+const MARK_NAMES = new Map<string, MarkName>([
   ['**', 'strong'], ['__', 'strong'], ['*', 'emphasis'], ['_', 'emphasis'], ['~~', 'strikeout'], ['^', 'superscript'], ['~', 'subscript'],
 ]);
 /** Real text is never nested this deep. */
-const DEEPEST = 8;
+const DEEPEST_MARK = 8;
 
 const WORD = String.raw`[\p{L}\p{M}\p{N}]`;
 const wordAtEnd = new RegExp(`${WORD}$`, 'u');
@@ -147,9 +147,10 @@ export function readInline(source: string, visual: Visual = NOTHING): Part[] {
 /** The mark that a construct is, if it is one. */
 function markOf(construct: string): Mark | undefined {
   const delimiter = /^(?:(\*+|_+|~+)|\^(?!\[))/.exec(construct)?.[0] ?? '';
-  const name = MARKS.get(delimiter);
+  const name = MARK_NAMES.get(delimiter);
   // A mark that touches another with the same character is read in more than one way.
-  return name && construct.at(-1 - delimiter.length) !== delimiter[0] ? { name, delimiter } : undefined;
+  const inner = construct.slice(delimiter.length, -delimiter.length).replace(/\\[^]/g, '  ');
+  return name && !inner.endsWith(delimiter[0]!) ? { name, delimiter } : undefined;
 }
 
 /** `around` holds the marks that `source` stands in, if those are opened up. */
@@ -284,7 +285,7 @@ function partsOf(source: string, around?: readonly Mark[]): Part[] {
 
 /** The delimiters and the inside of formatted text. Anything else stays as it is. */
 function opened(part: Part, around: readonly Mark[], previous?: Part, next?: Part): Part[] {
-  const found = part.protected && around.length < DEEPEST ? markOf(part.source) : undefined;
+  const found = part.protected && around.length < DEEPEST_MARK ? markOf(part.source) : undefined;
   const touches = previous?.source.replace(/^\\[^]$/, '').at(-1) === found?.delimiter[0] || next?.source[0] === found?.delimiter[0];
   const mark = touches ? undefined : found;
   if (!mark || around.some(({ name }) => name === mark.name)) return [around.length ? { ...part, marks: around } : part];

@@ -46,7 +46,7 @@ function splitLines(source: string): Line[] {
   return lines;
 }
 
-const BLANK = /^[ \t]*$/;
+export const BLANK = /^[ \t]*$/;
 // No two alternatives may match the same text: a long line would take exponential time.
 const LIST_MARKER = String.raw`(?:[-*+]|\(?(?:\d+|[A-Za-z]|[ivxlcdmIVXLCDM]{2,}|#|@[\w-]*)[.)])`;
 /** What a line may start with inside a list item or a quote. */
@@ -94,7 +94,7 @@ const ITEM_INTERRUPTS = /^ {0,3}(?:[-*+]|1[.)]) {1,4}[^ \t]/;
 /** What ends a quote or a list on a line that has no prefix. */
 const ENDS_BLOCK = /^(?:#{1,6}[ \t]|>|`{3}|~{3}|:{3})/;
 /** Real text is never nested this deep. A limit keeps the time it takes to read in proportion to the length. */
-const DEEPEST = 16;
+const DEEPEST_BLOCK = 16;
 
 /** Where a text stands when it is the inside of a block. */
 interface Within { lazy: readonly boolean[]; depth: number }
@@ -266,7 +266,7 @@ export function scan(source: string, visual: Visual = NOTHING, within?: Within):
     for (; !blank(i); i += 1) {
       const prefix = QUOTED.exec(text(i))?.[0];
       // Below an empty line of the quote, Quarto 2 takes some of these lines in.
-      const isOpen = i > first && BLANK.test(text(i - 1).slice(prefixes.at(-1)!.length));
+      const isOpen = i > first && /^[ \t>]*$/.test(text(i - 1));
       const does = prefix !== undefined ? 'goes on' : isOpen ? undefined : unprefixed(i);
       if (does === 'ends') break;
       if (!does) {
@@ -327,13 +327,13 @@ export function scan(source: string, visual: Visual = NOTHING, within?: Within):
 
   /** The block that holds others and starts on line `i`, if there is one that is shown as such. */
   function holder(i: number): Block | undefined {
-    if (i <= doubtful || depth > DEEPEST) return undefined;
+    if (i <= doubtful || depth > DEEPEST_BLOCK) return undefined;
     // Inside another block, Quarto 2 joins two quotes with a blank line between them.
     if (visual.has('quote') && QUOTED.test(text(i))) return within && blocks.at(-1)?.kind === 'quote' ? undefined : quote(i);
     return visual.has('list') && markerOf(text(i)) ? list(i) : undefined;
   }
   /** Whether one may start right below a paragraph. */
-  const interrupts = (i: number) => i > doubtful && i < lines.length && depth <= DEEPEST
+  const interrupts = (i: number) => i > doubtful && i < lines.length && depth <= DEEPEST_BLOCK
     && ((visual.has('quote') && QUOTED.test(text(i))) || (visual.has('list') && ITEM_INTERRUPTS.test(text(i)) && !isRule(text(i))));
 
   for (let i = 0; i < lines.length; i += 1) {

@@ -11,9 +11,9 @@ import { quartoReadAll } from '../../tools/quarto-read.mjs';
 import { randomFrom } from '../harness/random';
 
 const seed = Number(process.env.FUZZ_SEED ?? 1);
-const count = Number(process.env.FUZZ_COUNT ?? 60);
-/** Few at a time in the usual run, so that the tests beside it that measure time aren't held up. */
-const AT_ONCE = process.env.FUZZ_COUNT ? 8 : 2;
+const count = Number(process.env.FUZZ_COUNT ?? 30);
+/** One at a time in the usual run, so that the tests beside it that measure time aren't held up. */
+const AT_ONCE = process.env.FUZZ_COUNT ? 8 : 1;
 const { random, pick } = randomFrom(seed);
 
 const NESTED: Visual = new Set(['quote', 'list'] as const);

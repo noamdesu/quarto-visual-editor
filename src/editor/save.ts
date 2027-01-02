@@ -108,9 +108,9 @@ export const serialize = (document: QmdDocument): string => write(document).save
 function write(document: QmdDocument): Written {
   const { source, blocks, root } = document;
   const front = root.firstChild;
-  if (front?.attrs.kind !== 'metadata' || blocks[0]?.kind === 'metadata') return withoutNewFrontMatter(document);
+  if (front?.attrs.kind !== 'metadata' || blocks[0]?.kind === 'metadata') return writeBlocks(document);
   // Front matter that was added goes above everything else, which is written as if it weren't there.
-  const rest = withoutNewFrontMatter({ ...document, root: root.copy(root.content.cut(front.nodeSize)) });
+  const rest = writeBlocks({ ...document, root: root.copy(root.content.cut(front.nodeSize)) });
   if (!front.childCount) return rest;
   const [, mark, body] = /^(\ufeff?)([^]*)$/.exec(rest.saved)!;
   const ending = endingNear(source, 0);
@@ -119,7 +119,7 @@ function write(document: QmdDocument): Written {
 }
 
 /** `root` may also be a block that holds others, and `source` its inside. `ending` is for one that has no line ending of its own. */
-function withoutNewFrontMatter({ source, blocks, root, visual }: QmdDocument, ending?: string): Written {
+function writeBlocks({ source, blocks, root, visual }: QmdDocument, ending?: string): Written {
   const written: string[] = [];
   const paragraphs = paragraphsOf(source, blocks, visual);
   const findMoved = movedFrom(paragraphs, root);
@@ -148,7 +148,7 @@ function withoutNewFrontMatter({ source, blocks, root, visual }: QmdDocument, en
       if (node?.type.name !== (holds ? block.kind : 'source')) throw new Error('not saved, because a block is missing');
       child += 1;
       const near = endingNear(source, block.from, ending);
-      const text = holds ? heldSource(source, block, node, visual, near) : rawSource(source, block, node.textContent, near);
+      const text = holds ? holderSource(source, block, node, visual, near) : rawSource(source, block, node.textContent, near);
       const loose = (fence: RegExp) => (fence.test(source.slice(block.from, block.to)) && !fence.test(text) ? SEAM : '');
       saved += loose(FENCE_FIRST) + text + loose(FENCE_LAST);
       at = block.to;
@@ -158,17 +158,23 @@ function withoutNewFrontMatter({ source, blocks, root, visual }: QmdDocument, en
   return { saved: mend(saved, endingNear(source, source.length, ending), front), paragraphs: written };
 }
 
+/** A line may leave out the prefixes of all the blocks it is in, but not of some. Where lines came or went, one that changed gets them all. */
+function holderSource(source: string, block: Block, node: ProseMirrorNode, visual: Visual, ending: string): string {
+  const text = heldSource(source, block, node, visual, ending, true);
+  return lineCount(text) === lineCount(source.slice(block.from, block.to)) ? text : heldSource(source, block, node, visual, ending, false);
+}
+
 /** A block that holds others: each of them is saved as a document is, and its lines get their prefixes back. */
-function heldSource(source: string, { kind, from, to, inside, items = [] }: Block, node: ProseMirrorNode, visual: Visual, ending: string): string {
+function heldSource(source: string, { kind, from, to, inside, items = [] }: Block, node: ProseMirrorNode, visual: Visual, ending: string, mayLeaveOut: boolean): string {
   if (inside) {
-    const { saved } = withoutNewFrontMatter({ ...inside, root: node, visual }, ending);
-    return saved === inside.source ? source.slice(from, to) : prefixed(kind as 'quote' | 'item', inside, saved);
+    const { saved } = writeBlocks({ ...inside, root: node, visual }, ending);
+    return saved === inside.source ? source.slice(from, to) : prefixed(kind as 'quote' | 'item', inside, saved, mayLeaveOut);
   }
   if (node.childCount !== items.length) throw new Error('not saved, because a list item is missing');
   let written = '';
   let at = from;
   items.forEach((item, i) => {
-    written += source.slice(at, item.from) + heldSource(source, item, node.child(i), visual, ending);
+    written += source.slice(at, item.from) + heldSource(source, item, node.child(i), visual, ending, mayLeaveOut);
     at = item.to;
   });
   return written;
@@ -211,7 +217,7 @@ function movedFrom(paragraphs: Paragraph[], root: ProseMirrorNode): FindMoved {
   };
 }
 
-/** Where a stretch lies in the source, and whether another block comes `before` its end or `after` its start. */
+/** Where a stretch lies in the source, whether another block comes `before` its end or `after` its start, and how to read and write there. */
 interface Place { from: number; to: number; after: boolean; before: boolean; ending: string; visual: Visual }
 
 /** For each paragraph, the original it was kept from, or -1. A change of direction alone keeps it. */

@@ -3,7 +3,7 @@
  * It is read and saved like one, and this puts its lines back where they were.
  */
 import { align } from './align';
-import { opensBlock, type Block } from './blocks';
+import { BLANK, opensBlock, type Block } from './blocks';
 
 export interface Inside {
   /** The lines without their prefixes. */
@@ -16,16 +16,17 @@ export interface Inside {
   blocks: readonly Block[];
 }
 
-const BLANK = /^[ \t]*$/;
-
 /** The lines of a text, each with the line ending after it. Even an empty text has one. */
 function linesOf(text: string): { text: string; ending: string }[] {
   const parts = text.split(/(\r\n|\n|\r)/);
   return Array.from({ length: (parts.length + 1) / 2 }, (_, i) => ({ text: parts[2 * i]!, ending: parts[2 * i + 1] ?? '' }));
 }
 
-/** The inside as it is now, with a prefix before each line. What is left of the original lines keeps the prefixes it had. */
-export function prefixed(kind: 'quote' | 'item', { source, prefixes, lazy }: Inside, text: string): string {
+/**
+ * The inside as it is now, with a prefix before each line. What is left of the original lines keeps the prefixes it had.
+ * `mayLeaveOut` says whether a line that changed may still leave its prefix out.
+ */
+export function prefixed(kind: 'quote' | 'item', { source, prefixes, lazy }: Inside, text: string, mayLeaveOut: boolean): string {
   const before = linesOf(source).map((line) => line.text);
   // The marker needs text beside it. After a blank line the rest would fall out of the item.
   const after = linesOf(kind === 'item' ? text.replace(/^(?:[ \t]*(?:\r\n|\n|\r))+/, '') : text);
@@ -57,7 +58,7 @@ export function prefixed(kind: 'quote' | 'item', { source, prefixes, lazy }: Ins
       free = from + 1;
       last = from;
     }
-    const goesOn = i > 0 && !BLANK.test(after[i - 1]!.text) && (kept[i] !== -1 || !opensBlock(line.text, true));
+    const goesOn = i > 0 && !BLANK.test(after[i - 1]!.text) && (kept[i] !== -1 || (mayLeaveOut && !opensBlock(line.text.trimStart(), true)));
     let prefix: string;
     if (kind === 'item' && i === 0) prefix = prefixes[0]!;
     else if (from === -1 || (kind === 'item' && from === 0) || (lazy[from] && !goesOn)) prefix = isBlank ? blank : nearestAt[last]!;

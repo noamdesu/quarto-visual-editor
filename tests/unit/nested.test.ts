@@ -7,6 +7,7 @@ import { parse, serialize } from '../../src/editor/document';
 import { pieces, startsWithWord } from '../../src/editor/inline';
 import type { Visual } from '../../src/editor/visual';
 import { edited, type Hands } from '../harness/edit';
+import { timeOf } from '../harness/time';
 
 const EVERYTHING: Visual = new Set(['quote', 'list', 'marks'] as const);
 
@@ -80,7 +81,7 @@ describe('what is opened up is what Quarto 2 reads', () => {
     // Quarto 2 reads some of these otherwise than they look, and refuses others.
     ['a line without all of its prefixes', '> - א\n> ב\n'], ['a tab after the marker', '-\tأ\n\n\tب\n'], ['code that runs out of a quote', '> ```\n> א\n\nب\n'],
     ['a letter as a number', 'a. א\nb. ب\n'], ['a comment that runs out of a list', '- א <!-- x\n\ny -->\n'], ['a rule', '* * *\n'],
-    ['two quotes in an item', '- > א\n\n  > ב\n'], ['a number that is set in', '1. أ\n  2. ب\n'], ['a line below an empty line of a quote', '> א\n>\nב\n'],
+    ['two quotes in an item', '- > א\n\n  > ב\n'], ['a number that is set in', '1. أ\n  2. ب\n'], ['a line below an empty line of a quote', '> א\n>\nב\n'], ['the same in a nested one', '> >\n2. أ\n'],
   ])('a block in doubt stays locked: %s', (_, text) => expect(read(text)).toContain('?'));
 
   test.each(['***א***', '*أ **ب***', '`א`', '[أ](x)'])('a construct that is no mark, or in doubt, stays locked: %s', (text) => {
@@ -106,6 +107,7 @@ describe('an edit inside a block that another holds changes only its line', () =
     ['uneven indents and markers', '-   أ\n\n     ب\n-  ج\n', both('ب', 'د'), '-   أ\n\n     د\n-  ج\n'],
     ['a quote that leaves out its prefix', '> אחת\nשתיים\nשלוש\n', both('אחת', 'ארבע'), '> ארבע\nשתיים\nשלוש\n'],
     ['the line that leaves it out', '> واحد\nاثنان\n', both('اثنان', 'ثلاثة'), '> واحد\nثلاثة\n'],
+    ['a line that is set in, but leaves the prefix out', '> 10. واحد\n  اثنان ثلاثة\n', both('ثلاثة', 'أربعة'), '> 10. واحد\n  اثنان أربعة\n'],
     ['deep inside', '- א\n  1. ב\n     > ג\n     > ד\n- ה\n', both('ד', 'ו'), '- א\n  1. ב\n     > ג\n     > ו\n- ה\n'],
     ['a CRLF file with one line in the quote', 'أ\r\n\r\n> ب ج', ({ split }) => split('ج'), 'أ\r\n\r\n> ب\r\n>\r\n> ج'],
     ['a directional div in an item', '- א\n\n  ::: {dir="rtl"}\n  abc\n  :::\n', both('abc', 'xyz'), '- א\n\n  ::: {dir="rtl"}\n  xyz\n  :::\n'],
@@ -158,20 +160,35 @@ describe('formatted text keeps the delimiters it had', () => {
     ['nothing left in it', 'أ **ب** ج\n', both('ب', ''), 'أ  ج\n'],
     ['a letter beside `_`', 'א _ב_ ג\n', both(' ג', 'ג'), 'א *ב*ג\n'],
     ['a star beside a star', '**أ *ب* ج**\n', both(' ج', ''), '**أ _ب_**\n'],
+    ['a typed star at its end', '*ב* ג\n', both('ב', 'ב*'), '*ב\\** ג\n'],
     ['a typed star in it', '*א ב* ג\n', both('ב', 'x*y'), '*א x\\*y* ג\n'],
     ['a space in superscript', 'أ^بج^ د\n', both('بج', 'ب ج'), 'أ^ب\\ ج^ د\n'],
     ['a split in it', '**אחת שתיים**\n', ({ split }) => split('שתיים'), '**אחת**\n\n**שתיים**\n'],
   ])('%s', (_, before, edit, after) => expect(edited(before, edit, EVERYTHING)).toBe(after));
 });
 
+test.each([['אחת', 'שתיים'], ['واحد', 'اثنان']])('a line with no prefix gets all of them when lines are added around it: %s', (one, two) => {
+  const opened = parse(`> 2. ${one}\n${two}\n`, EVERYTHING);
+  const tr = new Transform(opened.root);
+  tr.doc.descendants((node, at) => {
+    if (node.type.name !== 'paragraph') return;
+    tr.insert(at + 1 + node.content.size, node.type.schema.text('x')).setNodeAttribute(at, 'direction', 'ltr');
+  });
+  expect(serialize({ ...opened, root: tr.doc })).toBe(`> 2. ::: {dir="ltr"}\n>    ${one}\n>    ${two}x\n>    :::\n`);
+});
+
+test.each([['ב', 'ג', 'ד'], ['ب', 'ج', 'د']])('formatting that overlaps other formatting is closed and opened again beside text: %s', (one, two, three) => {
+  const opened = parse(`**${one} _${two}_** ${three}\n`, EVERYTHING);
+  // All but the first letter and the blank after it.
+  const tr = new Transform(opened.root).addMark(3, 6, opened.root.type.schema.mark('strikeout'));
+  const saved = serialize({ ...opened, root: tr.doc });
+  expect(saved).toBe(`**${one} ~~_${two}_~~** ~~${three}~~\n`);
+});
+
+test('a mark that ends in an escaped delimiter is opened up again', () => expect(read('*ב\\** _ج\\__')).toBe('(<emphasis ב*> <emphasis ج_>)'));
+
 describe('the time to read a document is in proportion to its length', () => {
-  /** Processor time, which other work on the machine doesn't add to as it does to time on the clock. The best of three. */
-  const time = (text: string) => Math.min(...[1, 2, 3].map(() => {
-    const start = process.cpuUsage();
-    parse(text, EVERYTHING);
-    const { user, system } = process.cpuUsage(start);
-    return (user + system) / 1000;
-  }));
+  const time = (text: string) => timeOf(() => parse(text, EVERYTHING));
 
   test.each([
     ['quotes in quotes', '> ', 'א'], ['lists in lists', '- ', 'أ'], ['both', '> - ', 'א'], ['marks', '**_', 'أ'], ['marks that close', '*a* _b_ ', 'א'],
