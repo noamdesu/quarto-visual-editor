@@ -6,7 +6,7 @@
 // Needs an app built with the feature `desktop-test`, cargo, and the programs in tools/toolchain.mjs.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { programs } from '../../tools/toolchain.mjs';
@@ -89,7 +89,9 @@ try {
     await until('the window', () => js('return document.querySelector("#open") !== null'));
     for (const folder of ['מחקר א', 'بحث ١']) {
       const documents = join(home, folder);
-      cpSync('fixtures/corpus', documents, { recursive: true });
+      // Not `cpSync`, which on Windows gets such a folder's name wrong in Node 22.
+      mkdirSync(documents);
+      for (const name of readdirSync('fixtures/corpus')) copyFileSync(join('fixtures/corpus', name), join(documents, name));
       for (const name of readdirSync(documents)) {
         const path = join(documents, name);
         const before = statSync(path, { bigint: true }).ino;
@@ -110,7 +112,7 @@ try {
     ]) {
       const path = join(home, 'edited ערוך', name);
       mkdirSync(join(home, 'edited ערוך'), { recursive: true });
-      cpSync(join('fixtures/corpus', name), path);
+      copyFileSync(join('fixtures/corpus', name), path);
       const original = readFileSync(path, 'utf8');
       writeFileSync(choice, path);
       await shortcut('o');
