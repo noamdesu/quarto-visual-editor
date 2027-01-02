@@ -47,15 +47,15 @@ async function stop(child) {
   await ended;
 }
 
-/** The app's environment: its own folders, the answers to its dialogs, and a PATH with no Quarto. `tools` is a folder to put first on it. */
+const choiceIn = (home) => join(home, 'choice');
+/** The app's environment: the answers to its dialogs, and a PATH with no Quarto. `tools` is a folder to put first on it. */
 function environment(home, tools) {
   const usual = Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PATH');
   const folders = system === 'win32' ? [join(process.env.SystemRoot, 'System32'), process.env.SystemRoot] : ['/usr/bin', '/bin'];
   return {
     ...Object.fromEntries(usual),
     PATH: [tools, ...folders].join(delimiter),
-    QVE_TEST_CHOICE: join(home, 'choice'),
-    QVE_TEST_FOLDER: join(home, 'app'),
+    QVE_TEST_CHOICE: choiceIn(home),
   };
 }
 
@@ -66,86 +66,93 @@ const MAC_KEYS = {
 };
 const [MAC_SHIFT, MAC_CONTROL, MAC_COMMAND] = [0x20000, 0x40000, 0x100000];
 
-/**
- * Starts whatever controls the app on this system. `open` then starts the app with files on its command line, and gives:
- * - `request`: a WebDriver request, its path starting after the session
- * - `type` and `shortcut`: real keys, the second with Ctrl or Cmd
- * - `windows` and `close`: the system's windows, and the close button of one
- * - `running`: whether the app still is
- * - `end`: closes the app, if it is still there
- */
-export async function control(home, tools) {
-  const env = environment(home, tools);
-  const port = await freePort();
-  if (system === 'darwin') {
-    return {
-      stop: async () => {},
-      open: async (files) => {
-        // Paths on the app's command line start in `home`.
-        const app = spawn(APP, files, { cwd: home, env: { ...env, TAURI_WEBDRIVER_PORT: `${port}` }, stdio: ['pipe', 'inherit', 'inherit'] });
-        const request = await session(port, {}, app);
-        const act = (action) => new Promise((done) => app.stdin.write(`${JSON.stringify(action)}\n`, done));
-        const press = async (key, held = 0) => {
-          const [characters, code, flags = 0] = MAC_KEYS[key] ?? [key, 0];
-          const typed = held & MAC_SHIFT ? characters.toUpperCase() : characters;
-          await act({ window: await request('GET', '/window'), key: { characters: typed, code, flags: flags | held } });
-        };
-        return {
-          request,
-          type: async (characters) => { for (const character of characters) await press(character); },
-          // With Shift it is Ctrl, as the buttons say: macOS keeps Cmd+Shift+A for Terminal, until #20 chooses another.
-          shortcut: (key, shift) => press(key, shift ? MAC_CONTROL | MAC_SHIFT : MAC_COMMAND),
-          windows: () => request('GET', '/window/handles'),
-          close: (window) => act({ window, close: true }),
-          running: () => app.exitCode === null,
-          end: () => stop(app),
-        };
-      },
-    };
-  }
+/** Windows and macOS have no variables for the folders in which an app keeps its data and settings. The test build has one. */
+const testFolder = (home) => ({ variables: { QVE_TEST_FOLDER: join(home, 'app') }, data: join(home, 'app', 'data') });
 
+async function controlMac(home, env, port) {
+  const { variables, data } = testFolder(home);
+  return {
+    data,
+    stop: async () => {},
+    open: async (files) => {
+      // Paths on the app's command line start in `home`.
+      const app = spawn(APP, files, { cwd: home, env: { ...env, ...variables, TAURI_WEBDRIVER_PORT: `${port}` }, stdio: ['pipe', 'inherit', 'inherit'] });
+      const request = await session(port, {}, app);
+      const act = (action) => new Promise((done) => app.stdin.write(`${JSON.stringify(action)}\n`, done));
+      const press = async (key, held = 0) => {
+        const [characters, code, flags = 0] = MAC_KEYS[key] ?? [key, 0];
+        const typed = held & MAC_SHIFT ? characters.toUpperCase() : characters;
+        await act({ window: await request('GET', '/window'), key: { characters: typed, code, flags: flags | held } });
+      };
+      return {
+        request,
+        type: async (characters) => { for (const character of characters) await press(character); },
+        // With Shift it is Ctrl, as the buttons say: macOS keeps Cmd+Shift+A for Terminal, until #20 chooses another.
+        shortcut: (key, shift) => press(key, shift ? MAC_CONTROL | MAC_SHIFT : MAC_COMMAND),
+        windows: () => request('GET', '/window/handles'),
+        close: (window) => act({ window, close: true }),
+        running: () => app.exitCode === null,
+        end: () => stop(app),
+      };
+    },
+  };
+}
+
+/** The system's windows, from a program of our own. */
+function buildCloser() {
   // Already built where `cargo test` has run.
   execFileSync('cargo', ['build', '--quiet', '--locked', '--package', 'qve-core', '--example', 'close-window']);
-  const closer = resolve('target/debug/examples/close-window');
-  const keyboard = (request) => {
-    const perform = (actions) => request('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions }] });
-    const [down, up] = ['keyDown', 'keyUp'].map((type) => (value) => ({ type, value }));
-    return {
-      type: (characters) => perform([...characters].flatMap((key) => [down(key), up(key)])),
-      shortcut: (key, shift) => {
-        const keys = ['\ue009', ...(shift ? ['\ue008'] : []), key];
-        return perform([...keys.map(down), ...keys.toReversed().map(up)]);
-      },
-    };
+  return resolve('target/debug/examples/close-window');
+}
+const keyboard = (request) => {
+  const perform = (actions) => request('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions }] });
+  const [down, up] = ['keyDown', 'keyUp'].map((type) => (value) => ({ type, value }));
+  return {
+    type: (characters) => perform([...characters].flatMap((key) => [down(key), up(key)])),
+    shortcut: (key, shift) => {
+      const keys = ['\ue009', ...(shift ? ['\ue008'] : []), key];
+      return perform([...keys.map(down), ...keys.toReversed().map(up)]);
+    },
   };
-  const nativeWindows = (extra = {}) => {
-    const run = (...args) => execFileSync(closer, args, { encoding: 'utf8', env: { ...process.env, ...extra } });
-    return { windows: async () => run().split(/\s+/).filter(Boolean), close: async (window) => void run(window) };
+};
+const nativeWindows = (closer, pid, extra = {}) => {
+  const run = (...args) => execFileSync(closer, [`${pid}`, ...args], { encoding: 'utf8', env: { ...process.env, ...extra } });
+  return { windows: async () => run().split(/\s+/).filter(Boolean), close: async (window) => void run(window) };
+};
+
+async function controlWindows(home, env, port) {
+  const closer = buildCloser();
+  const { variables, data } = testFolder(home);
+  const driver = spawn(programs('edgeDriver').edgeDriver, [`--port=${port}`], { stdio: ['ignore', 'ignore', 'inherit'] });
+  return {
+    data,
+    stop: () => stop(driver),
+    open: async (files) => {
+      const debugging = await freePort();
+      const app = spawn(APP, files, {
+        cwd: home,
+        env: {
+          ...env, ...variables,
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugging}`,
+          // One for each start: the browser of the last one may still be ending, and keeps its own port.
+          WEBVIEW2_USER_DATA_FOLDER: join(home, `webview ${debugging}`),
+        },
+        stdio: ['ignore', 'inherit', 'inherit'],
+      });
+      const address = `127.0.0.1:${debugging}`;
+      try {
+        await until('the debugging port', async () => (await fetch(`http://${address}/json/version`)).ok);
+      } catch (error) {
+        throw await abandon(app, error);
+      }
+      const request = await session(port, { browserName: 'webview2', 'ms:edgeOptions': { debuggerAddress: address } }, app);
+      return { request, ...keyboard(request), ...nativeWindows(closer, app.pid), running: () => app.exitCode === null, end: () => stop(app) };
+    },
   };
+}
 
-  if (system === 'win32') {
-    const driver = spawn(programs('edgeDriver').edgeDriver, [`--port=${port}`], { stdio: ['ignore', 'ignore', 'inherit'] });
-    return {
-      stop: () => stop(driver),
-      open: async (files) => {
-        const debugging = await freePort();
-        const app = spawn(APP, files, {
-          cwd: home,
-          env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugging}`, WEBVIEW2_USER_DATA_FOLDER: join(home, 'webview') },
-          stdio: ['ignore', 'inherit', 'inherit'],
-        });
-        const address = `127.0.0.1:${debugging}`;
-        try {
-          await until('the debugging port', async () => (await fetch(`http://${address}/json/version`)).ok);
-        } catch (error) {
-          throw await abandon(app, error);
-        }
-        const request = await session(port, { browserName: 'webview2', 'ms:edgeOptions': { debuggerAddress: address } }, app);
-        return { request, ...keyboard(request), ...nativeWindows(), running: () => app.exitCode === null, end: () => stop(app) };
-      },
-    };
-  }
-
+async function controlLinux(home, env, port) {
+  const closer = buildCloser();
   // X11 only: on a Wayland desktop the window would otherwise open there instead of on the virtual display.
   const nativePort = await freePort();
   const driver = spawn('xvfb-run', ['-a', realpathSync(programs('tauriDriver').tauriDriver), '--port', `${port}`, '--native-port', `${nativePort}`], {
@@ -157,24 +164,47 @@ export async function control(home, tools) {
     detached: true,
   });
   return {
+    // Where the app itself looks for it on Linux.
+    data: join(home, 'data', JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).identifier),
     stop: async () => {
       try {
         process.kill(-driver.pid);
       } catch { /* It ended by itself, and what went wrong is thrown already. */ }
     },
     open: async (files) => {
-      const request = await session(port, { 'tauri:options': { application: APP, args: files } });
-      const pid = execFileSync('pgrep', ['-nf', APP], { encoding: 'utf8' }).trim();
+      const find = () => execFileSync('pgrep', ['-nf', `^${APP}`], { encoding: 'utf8' }).trim();
+      // How long the app was up, for telling one that refuses control from one that crashed.
+      let seconds = 0;
+      const watch = setInterval(() => { try { find(); seconds += 1; } catch { /* Not there. */ } }, 1000);
+      const request = await session(port, { 'tauri:options': { application: APP, args: files } })
+        .catch((error) => { throw new Error(`no session, with the app up for ${seconds} s (${error.message})`); })
+        .finally(() => clearInterval(watch));
+      const pid = find();
       // The virtual display belongs to the driver, so ask the app which it is.
       const display = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter((line) => /^(DISPLAY|XAUTHORITY)=/.test(line));
       const running = () => existsSync(`/proc/${pid}`);
       return {
-        request, ...keyboard(request), ...nativeWindows(Object.fromEntries(display.map((line) => line.split(/=(.*)/s)))), running,
+        request, ...keyboard(request), ...nativeWindows(closer, pid, Object.fromEntries(display.map((line) => line.split(/=(.*)/s)))), running,
         // Closing the last window ended the app, and the session with it.
         end: async () => { if (running()) await request('DELETE', ''); },
       };
     },
   };
+}
+
+/**
+ * Starts whatever controls the app on this system. `open` then starts the app with files on its command line, and gives:
+ * - `request`: a WebDriver request, its path starting after the session
+ * - `type` and `shortcut`: real keys, the second with Ctrl or Cmd
+ * - `windows` and `close`: the system's windows, and the close button of one
+ * - `running`: whether the app still is
+ * - `end`: closes the app, if it is still there
+ *
+ * The app reads the answers to its file dialogs from the file `choice`, and keeps its records in the folder `data`.
+ */
+export async function control(home, tools) {
+  const start = { darwin: controlMac, win32: controlWindows, linux: controlLinux }[system];
+  return { ...await start(home, environment(home, tools), await freePort()), choice: choiceIn(home) };
 }
 
 /** `app` is the process, where the driver didn't start it. */

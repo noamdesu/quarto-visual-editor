@@ -29,10 +29,9 @@ const quarto = place(found.quarto, tools, 'q2');
 const pandoc = place(found.pandoc, beside, 'pandoc');
 const typst = place(found.typst, beside, 'typst');
 
-const choice = join(home, 'choice');
-const { open, stop } = await control(home, beside);
+const { open, stop, choice, data } = await control(home, beside);
 
-async function session(run, files = []) {
+async function inApp(run, files = []) {
   const app = await open(files);
   const js = (script, ...args) => app.request('POST', '/execute/sync', { script, args });
   const report = (text) => until(text, () => js('return document.querySelector("#report").innerText.includes(arguments[0])', text));
@@ -42,8 +41,16 @@ async function session(run, files = []) {
 }
 
 try {
-  await session(async ({ js, report, submit }) => {
+  await inApp(async ({ js, report, submit, type, shortcut }) => {
     await report('Quarto not found');
+    // A text field has an undo of its own.
+    for (const word of ['/שלום', '/مرحبا']) {
+      const field = () => js('return document.querySelector("#quarto-path").value');
+      await js('document.querySelector("#quarto-path").focus()');
+      await type(word);
+      await until('the path', async () => (await field()) === word);
+      await until('the path to be undone', async () => (await field()) === '' || void await shortcut('z'));
+    }
     await report('Bundled Latin, Hebrew and Arabic fonts are present');
     await submit(join(tools, 'missing'));
     await report('There is no file at the configured Quarto path');
@@ -61,13 +68,13 @@ try {
     await js('window.__TAURI_INTERNALS__.invoke("plugin:event|emit", { event: "x" }).then(() => { window.denied = false }, () => { window.denied = true })');
     assert.equal(await until('the refusal', () => js('return "denied" in window && String(window.denied)')), 'true');
   });
-  await session(async ({ report, js }) => {
+  await inApp(async ({ report, js }) => {
     await report(`${quarto}\n`);
     assert.equal(await js('return document.querySelector("#quarto-path").value'), quarto);
     await js('document.querySelector("#clear").click()');
     await report('Quarto not found');
   });
-  await session(async ({ js, shortcut, type, text }) => {
+  await inApp(async ({ js, shortcut, type, text }) => {
     const save = (path, hash = '') => js(`window.saved = undefined; window.__TAURI_INTERNALS__.invoke("document_save", { path: arguments[0], text: "x", expectedHash: arguments[1] })
       .then(() => { window.saved = "saved" }, (e) => { window.saved = String(e) })`, path, hash).then(() => until('an answer', () => js('return window.saved')));
     await until('the window', () => js('return document.querySelector("#open") !== null'));
@@ -260,7 +267,7 @@ try {
       await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
     }
     // A new document is typed in at once, asks where to go, and never replaces a file without a yes.
-    const record = join(home, 'app', 'data', 'saved-files.json');
+    const record = join(data, 'saved-files.json');
     // Rust's canonical paths start with \\?\ on Windows.
     const recorded = (path) => JSON.parse(readFileSync(record, 'utf8'))[(onWindows ? '\\\\?\\' : '') + realpathSync.native(path)];
     const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -325,7 +332,7 @@ try {
   ];
   for (const { path, content } of cases) writeFileSync(path, content);
   const [hebrew, arabic] = cases;
-  await session(async ({ js, shortcut, type, text, request, windows, close, running }) => {
+  await inApp(async ({ js, shortcut, type, text, request, windows, close, running }) => {
     const handles = () => request('GET', '/window/handles');
     const go = (handle) => request('POST', '/window', { handle });
     const shows = async ({ path }) => (await text('#document-name')) === basename(path) && (await text('#message')) === 'Opened';

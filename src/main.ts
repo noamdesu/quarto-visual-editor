@@ -58,6 +58,12 @@ find('save-as').addEventListener('click', workspace.saveAs);
 find('language').addEventListener('click', workspace.setLanguage);
 onShortcut({ KeyN: workspace.create, KeyO: workspace.open, KeyS: workspace.save, 'Shift+KeyN': newWindow, 'Shift+KeyS': workspace.saveAs });
 onShortcut({ KeyZ: workspace.undo, 'Shift+KeyZ': workspace.redo, KeyY: workspace.redo, 'Shift+KeyD': () => workspace.direct('rtl'), 'Shift+KeyA': () => workspace.direct('ltr') }, { edits: true });
+// macOS leaves undo in a text field to the app's menu, which has none yet.
+window.addEventListener('keydown', (event) => {
+  if (!event.metaKey || event.code !== 'KeyZ' || !(event.target instanceof HTMLInputElement)) return;
+  event.preventDefault();
+  document.execCommand(event.shiftKey ? 'redo' : 'undo');
+});
 // The desktop side sends this when the user closes the window, and leaves the closing to it.
 window.addEventListener('close-requested', workspace.close);
 // Elsewhere the webview's own menu offers Reload, which would lose unsaved changes without asking.

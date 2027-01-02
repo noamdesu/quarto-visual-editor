@@ -1,7 +1,8 @@
-//! Lists the windows of the running app, one id a line. With an id, asks that window to close, as its
-//! title bar does.
+//! Lists the windows of a running app, one id a line. With an id, asks that window to close, as its
+//! title bar does. Usage: close-window <process id> [<window id>]
 //!
-//! On Linux the app's virtual display, which DISPLAY and XAUTHORITY name, has no window manager to ask instead.
+//! Linux doesn't need the process: the app's virtual display, which DISPLAY and XAUTHORITY name, has only that app,
+//! and no window manager to ask instead.
 
 #[cfg(any(target_os = "linux", windows))]
 const TITLE: &str = "Quarto Visual Editor";
@@ -20,7 +21,7 @@ fn main() {
         0
     }
 
-    let chosen: Option<c_ulong> = env::args().nth(1).map(|id| id.parse().unwrap());
+    let chosen: Option<c_ulong> = env::args().nth(2).map(|id| id.parse().unwrap());
     let x = Xlib::open().unwrap();
     // SAFETY: every pointer passed is null where Xlib allows it, or outlives the call. The lists
     // Xlib returns are read only for the length it gives, and freed by the end of the process.
@@ -86,7 +87,8 @@ fn main() {
 fn main() {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextW, IsWindowVisible, PostMessageW, SC_CLOSE, WM_SYSCOMMAND,
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+        SC_CLOSE, WM_SYSCOMMAND,
     };
     use windows_sys::core::BOOL;
 
@@ -104,10 +106,19 @@ fn main() {
         1
     }
 
+    let mut args = std::env::args().skip(1);
+    let process: u32 = args.next().unwrap().parse().unwrap();
     let mut windows: Vec<HWND> = Vec::new();
     // SAFETY: `add` gets the list only during the call.
     unsafe { EnumWindows(Some(add), &raw mut windows as LPARAM) };
-    let Some(chosen) = std::env::args().nth(1) else {
+    // Another copy of the app may be open, with someone's work in it.
+    windows.retain(|&window| {
+        let mut owner = 0;
+        // SAFETY: `owner` outlives the call. For a window that is gone it stays 0.
+        unsafe { GetWindowThreadProcessId(window, &mut owner) };
+        owner == process
+    });
+    let Some(chosen) = args.next() else {
         return windows
             .iter()
             .for_each(|window| println!("{}", *window as usize));

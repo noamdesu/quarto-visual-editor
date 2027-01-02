@@ -23,7 +23,7 @@ const full = {
       'npx playwright test --reporter=dot',
       ['cargo fmt --all --check', 'cargo clippy --workspace --all-targets --locked -- -D warnings',
         'cargo clippy --package quarto-visual-editor --features desktop-test --locked -- -D warnings', 'cargo test --workspace --locked --quiet',
-        // First the app as it is released, which nothing may control, then the one that the desktop test can.
+        // First without the feature `desktop-test`, as releases are: nothing may control that one. Then with it.
         'npx tauri build --debug --no-bundle', 'node tests/desktop/uncontrolled.mjs', 'npm run -s test:desktop'],
     ],
   ],
@@ -79,7 +79,7 @@ async function sequence(lane, steps) {
 await Promise.all(Object.entries(lanes).map(([lane, steps]) => sequence(lane, steps)));
 if (lanes === full) {
   const left = [
-    "the system's own file dialogs, which the real-desktop test answers for",
+    "the system's own file dialogs, which the real-desktop test answers for (see docs/verification/by-hand.md)",
     ...(process.platform === 'linux' ? [] : ['the Rust tests of another program writing during a save, which only Linux can catch']),
     ...(process.platform === 'win32' ? ['the Rust tests of Unix permissions, links, file size limits and names that are not Unicode'] : ['the code only Windows uses']),
     ...(process.env.QVE_QUARTO1 ? [] : ['the comparison with Quarto 1, because QVE_QUARTO1 is not set']),

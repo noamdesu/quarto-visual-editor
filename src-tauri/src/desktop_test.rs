@@ -14,14 +14,14 @@ pub fn choice() -> Option<Result<Option<PathBuf>, String>> {
     Some(path.map(|path| (!path.is_empty()).then(|| path.into())))
 }
 
-/// Folders for the app's data and its settings, in place of the user's own. Windows and macOS
+/// Folders for the app's data and its settings, in place of the usual ones. Windows and macOS
 /// have no variables for these.
 pub fn folders() -> Option<(PathBuf, PathBuf)> {
     let folder = PathBuf::from(std::env::var_os("QVE_TEST_FOLDER")?);
     Some((folder.join("data"), folder.join("config")))
 }
 
-/// Linux and Windows have a driver of the system's own, which tauri-driver starts.
+/// Linux and Windows have drivers of their own, which tests/desktop/driver.mjs starts.
 #[cfg(not(target_os = "macos"))]
 pub fn attach(builder: Builder<Wry>) -> Builder<Wry> {
     builder
@@ -41,7 +41,7 @@ mod macos {
     use objc2::runtime::AnyObject;
     use objc2::{MainThreadMarker, msg_send};
     use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
-    use objc2_foundation::{NSPoint, NSString};
+    use objc2_foundation::{NSPoint, NSProcessInfo, NSString};
     use serde_json::Value;
     use tauri::plugin::{Builder, TauriPlugin};
     use tauri::{AppHandle, Manager, WebviewWindow, Wry};
@@ -106,7 +106,7 @@ mod macos {
                 kind,
                 NSPoint::ZERO,
                 NSEventModifierFlags(key["flags"].as_u64().expect("flags") as usize),
-                objc2_foundation::NSProcessInfo::processInfo().systemUptime(),
+                NSProcessInfo::processInfo().systemUptime(),
                 window.windowNumber(),
                 None,
                 &characters,

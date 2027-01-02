@@ -256,13 +256,15 @@ fn choose_path(window: &WebviewWindow, purpose: Purpose) -> Result<Option<PathBu
 #[cfg(target_os = "macos")]
 fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let menu = tauri::menu::Menu::default(app)?;
-    for item in menu.items()? {
-        if let Some(edit) = item.as_submenu()
-            && edit.text()? == "Edit"
-        {
-            // The two, and the line below them.
-            for _ in 0..3 {
-                edit.remove_at(0)?;
+    for submenu in menu.items()? {
+        let Some(submenu) = submenu.as_submenu() else {
+            continue;
+        };
+        for item in submenu.items()? {
+            if let Some(known) = item.as_predefined_menuitem()
+                && ["Undo", "Redo"].contains(&known.text()?.as_str())
+            {
+                submenu.remove(known)?;
             }
         }
     }
