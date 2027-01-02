@@ -58,7 +58,7 @@ find('save-as').addEventListener('click', workspace.saveAs);
 find('language').addEventListener('click', workspace.setLanguage);
 onShortcut({ KeyN: workspace.create, KeyO: workspace.open, KeyS: workspace.save, 'Shift+KeyN': newWindow, 'Shift+KeyS': workspace.saveAs });
 onShortcut({ KeyZ: workspace.undo, 'Shift+KeyZ': workspace.redo, KeyY: workspace.redo, 'Shift+KeyD': () => workspace.direct('rtl'), 'Shift+KeyA': () => workspace.direct('ltr') }, { edits: true });
-// macOS leaves undo in a text field to the app's menu, which has none yet.
+// Undo in a text field is up to the web engine, but on macOS to the app's menu, which has none yet.
 window.addEventListener('keydown', (event) => {
   if (!event.metaKey || event.code !== 'KeyZ' || !(event.target instanceof HTMLInputElement)) return;
   event.preventDefault();

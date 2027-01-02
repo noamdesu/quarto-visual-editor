@@ -52,8 +52,8 @@ async function inApp(run, files = []) {
 try {
   await inApp(async ({ js, report, submit, type, shortcut }) => {
     await report('Quarto not found');
-    // A text field has an undo of its own.
-    for (const word of ['/שלום', '/مرحبا']) {
+    // A text field has an undo of its own, which on macOS only the app can give it.
+    for (const word of process.platform === 'darwin' ? ['/שלום', '/مرحبا'] : []) {
       const field = () => js('return document.querySelector("#quarto-path").value');
       await js('document.querySelector("#quarto-path").focus()');
       await type(word);

@@ -287,6 +287,9 @@ fn refuse_control() {
 fn main() {
     #[cfg(not(feature = "desktop-test"))]
     refuse_control();
+    let context = tauri::generate_context!();
+    #[cfg(feature = "desktop-test")]
+    let context = desktop_test::with_browser_arguments(context);
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "desktop-test")]
     let builder = desktop_test::attach(builder);
@@ -329,6 +332,6 @@ fn main() {
             window_open,
             window_ready
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("could not start the application");
 }

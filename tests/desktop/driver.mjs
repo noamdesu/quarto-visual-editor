@@ -137,11 +137,14 @@ async function controlWindows(home, env, port) {
     stop: () => stop(driver),
     open: async (files) => {
       const debugging = await freePort();
+      const argument = `--remote-debugging-port=${debugging}`;
       const app = spawn(APP, files, {
         cwd: home,
         env: {
           ...env, ...variables,
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugging}`,
+          // The second is WebView2's own, which an ordinary build has to refuse. Run as administrator, every build does.
+          QVE_TEST_BROWSER_ARGUMENTS: argument,
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: argument,
           // One for each start: the browser of the last one may still be ending, and keeps its own port.
           WEBVIEW2_USER_DATA_FOLDER: join(home, `webview ${debugging}`),
         },

@@ -21,6 +21,19 @@ pub fn folders() -> Option<(PathBuf, PathBuf)> {
     Some((folder.join("data"), folder.join("config")))
 }
 
+/// Opens the port through which Edge's driver controls WebView2, for every window. WebView2 has a variable for
+/// this, but an app that runs as administrator, as on GitHub, ignores it.
+pub fn with_browser_arguments(mut context: tauri::Context) -> tauri::Context {
+    if let Ok(arguments) = std::env::var("QVE_TEST_BROWSER_ARGUMENTS") {
+        // The first is what every window has without this.
+        let usual = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+        for window in &mut context.config_mut().app.windows {
+            window.additional_browser_args = Some(format!("{usual} {arguments}"));
+        }
+    }
+    context
+}
+
 /// Linux and Windows have drivers of their own, which tests/desktop/driver.mjs starts.
 #[cfg(not(target_os = "macos"))]
 pub fn attach(builder: Builder<Wry>) -> Builder<Wry> {
