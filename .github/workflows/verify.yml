@@ -74,4 +74,9 @@ jobs:
 
       - run: npm ci
       - run: npx playwright install chromium
-      - run: npm run verify
+      # Not as root, who can write to read-only files.
+      - name: Verify
+        run: |
+          useradd --create-home writer
+          chown -R writer "$GITHUB_WORKSPACE" "$HOME"
+          runuser -u writer -- npm run verify
