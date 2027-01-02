@@ -19,6 +19,16 @@ You also need Node 22 or later, R with knitr and rmarkdown, and on PATH:
 - [Quarto 2](https://github.com/quarto-dev/q2/releases) (`q2`), 2.0.56-nightly.20261229 or later
 - [Pandoc](https://pandoc.org/installing.html) 3.13 or later and [Typst](https://github.com/typst/typst/releases) 0.15.1 or later, which Quarto 2 doesn't include
 
+### On macOS
+
+```sh
+brew install quarto-dev/tap/q2 pandoc typst rust poppler
+npm ci
+npx playwright install chromium
+```
+
+R with knitr and rmarkdown is needed here too. `tauri-driver` doesn't support macOS, so `npm run verify` leaves out the real-desktop test there and says so. GitHub runs the full check on Linux, in `.github/workflows/verify.yml`, for every push.
+
 ## Work on it
 
 - `npm run tauri dev` starts the app.

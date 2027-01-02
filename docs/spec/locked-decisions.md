@@ -2,6 +2,8 @@ Status: APPROVED by Noam Sellam, 2026-12-30. Coding agents may proceed, halting 
 
 Amended 2026-12-30, approved by Noam Sellam: Quarto 2 is the target runtime. See Amendment 1 in runtime-pin.md.
 
+Amended 2027-01-02, approved by Noam Sellam: decision 4 no longer limits v1 to Linux. Linux, macOS and Windows are targets, each with the Quarto installed on it. See Amendment 3 in milestones.md.
+
 Sibling files: milestones.md (all 13 milestones, their items, entry and exit criteria, tests and review stops); backlog-summary.md (all 80 active backlog items, the CIT-04 merge, deferred items and retired criteria); citation-model.md (citations, library, citeproc, hanging indents and direction); bundle-format.md (.qmd output, round-trip rules, project layout and filters); ime-criteria.md (CORE-10 and IME composition); runtime-pin.md (runtime versions and environment); acceptance-criteria.md (complete text of every acceptance criterion).
 
 # Locked decisions

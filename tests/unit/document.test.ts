@@ -4,6 +4,7 @@ import { parse, serialize } from '../../src/editor/document';
 import { readInline } from '../../src/editor/inline';
 import { warnings } from '../../src/editor/warnings';
 import { edited } from '../harness/edit';
+import { timeOf } from '../harness/time';
 
 const folder = 'fixtures/corpus/';
 const corpus = readdirSync(folder).map((name) => {
@@ -122,9 +123,7 @@ describe('blocks', () => {
   });
 
   test.each(['-  ', 'i. ', '> - ', '1)\t'])('a long line of %j is read at once', (piece) => {
-    const start = performance.now();
-    parse(`${piece.repeat(25)}א`);
-    expect(performance.now() - start).toBeLessThan(100);
+    expect(timeOf(() => parse(`${piece.repeat(25)}א`))).toBeLessThan(100);
   });
 
   test.each(['::: {.note}\nלא נסגר\n\nend', '```\nلم يغلق\n\nend'])('an unclosed fence keeps the rest together: %j', (text) => {
@@ -226,15 +225,15 @@ describe('inside a paragraph', () => {
     ['C# ו-snake_case, a@b.com, 2 * 3', 'C# ו-snake_case, a@b.com, 2 * 3'], ['א \\*ב\\* ג', 'א *ב* ג'], ['سطر\r\nثانٍ', 'سطر\nثانٍ'],
   ])('%j is shown as %j', (text, line) => expect(shown(text)).toBe(line));
 
+  const timeToRead = (text: string) => timeOf(() => readInline(text));
+
   test.each(['*a ', '[', '`', '$a ', '{{< ', '~~a ', '"a ', '<!-- ', '[@a ', '``a` '])('a long run of %j is read at once', (piece) => {
-    const start = performance.now();
-    readInline(`${piece.repeat(5000)}א`);
-    expect(performance.now() - start).toBeLessThan(500);
+    expect(timeToRead(`${piece.repeat(5000)}א`)).toBeLessThan(500);
   });
 
   test.each([['<!-- ', 'א'], ['<a ', 'ب']])('four times as many %j that nothing closes are still read at once', (piece, letter) => {
-    const start = performance.now();
-    expect(readInline(`${piece.repeat(20_000)}${letter}`).some((part) => part.protected)).toBe(false);
-    expect(performance.now() - start).toBeLessThan(500);
+    const text = `${piece.repeat(20_000)}${letter}`;
+    expect(readInline(text).some((part) => part.protected)).toBe(false);
+    expect(timeToRead(text)).toBeLessThan(500);
   });
 });

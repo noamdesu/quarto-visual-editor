@@ -4,6 +4,7 @@ import { explicitDirection, firstScript, resolveDirection, type DirectionInput }
 import { parse } from '../../src/editor/document';
 import { prose } from '../../src/editor/inline';
 import { documentDefaults } from '../../src/editor/metadata';
+import { timeOf } from '../harness/time';
 
 describe('the shared direction cases', () => {
   test.each(cases)('$name', ({ expected, own, container, document, runs }) => {
@@ -40,9 +41,8 @@ describe('which letters of a paragraph count', () => {
 
   test('it keeps every place, however deep the nesting', () => {
     for (const text of ['א [ב *ג* `d`](x "y"){dir=rtl}  \nה', 'ا **ب [@c]** ^[د]\nه', `${'['.repeat(3000)}א${']'.repeat(3000)}`]) {
-      const start = performance.now();
       expect(prose(text)).toHaveLength(text.length);
-      expect(performance.now() - start).toBeLessThan(500);
+      expect(timeOf(() => prose(text))).toBeLessThan(500);
     }
   });
 });

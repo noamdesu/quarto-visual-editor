@@ -3,6 +3,8 @@
 import { spawn } from 'node:child_process';
 import { programs } from './toolchain.mjs';
 
+// tauri-driver has no macOS support, so the real-desktop run needs Linux.
+const desktop = process.platform !== 'darwin';
 const quick = {
   css: ['npm run -s lint:css'],
   types: ['npx tsc --noEmit'],
@@ -19,14 +21,14 @@ const full = {
     [
       'npx playwright test --reporter=dot',
       ['cargo fmt --all --check', 'cargo clippy --workspace --all-targets --locked -- -D warnings', 'cargo test --workspace --locked --quiet',
-        'npx tauri build --debug --no-bundle', 'npm run -s test:desktop'],
+        'npx tauri build --debug --no-bundle', ...(desktop ? ['npm run -s test:desktop'] : [])],
     ],
   ],
 };
 
 const lanes = process.argv.includes('--quick') ? quick : full;
 try {
-  programs('quarto', 'pandoc', 'typst', ...(lanes === full ? ['tauriDriver'] : []));
+  programs('quarto', 'pandoc', 'typst', ...(lanes === full && desktop ? ['tauriDriver'] : []));
 } catch (error) {
   console.error(error.message);
   process.exit(1);
@@ -62,4 +64,5 @@ async function sequence(lane, steps) {
 
 await Promise.all(Object.entries(lanes).map(([lane, steps]) => sequence(lane, steps)));
 console.log(failures.length ? `\n${failures.length} failed:\n  ${failures.join('\n  ')}` : '\nEverything passed.');
+if (lanes === full && !desktop) console.log('NOT RUN: the real-desktop test, which needs Linux. GitHub runs it on every push.');
 process.exit(failures.length ? 1 : 0);
