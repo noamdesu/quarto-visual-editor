@@ -139,10 +139,13 @@ jobs:
       # Through git, as a commit and a push start them.
       - name: Check, as before a commit
         run: git hook run pre-commit
+      # Also after a failure, so that one run shows everything that is wrong.
       - name: Verify, as before a push
+        if: success() || failure()
         run: git hook run pre-push
 
       - name: Start the app with a Hebrew and an Arabic document
+        if: success() || failure()
         run: |
           foreach ($document in @('crlf-he', 'מחקר א\פרק א.qmd'), @('fidelity-ar', 'بحث\فصل١.qmd')) {
             $fixture, $name = $document
