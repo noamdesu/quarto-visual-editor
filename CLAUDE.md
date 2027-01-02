@@ -1,3 +1,9 @@
+## Local first
+
+A push starts runs on GitHub's machines, so this machine comes first: `npm run verify` is green here before every push. The pre-push hook enforces it; a red hook means fix the cause and push again, with the hook always on.
+
+GitHub then answers only for what this machine can't run, which `verify` lists as NOT RUN. When a run there fails, reproduce it here if this platform can, and push one fix that is green here.
+
 ## Agent skills
 
 ### Issue tracker
