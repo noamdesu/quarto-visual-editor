@@ -1,7 +1,12 @@
 # Runs the full check on Linux, including the real-desktop test, and on Windows. A Mac runs it before each push.
 name: Verify
 on:
+  # A draft collects several tickets and starts nothing. Marking it ready starts one run for all of them.
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  # Other branches can use only the caches that main saved.
   push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,6 +20,7 @@ concurrency:
 
 jobs:
   linux:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # The system M0 and M1 were checked on. The app uses its WebKitGTK.
@@ -93,6 +99,7 @@ jobs:
           key: fedora44-${{ hashFiles('Cargo.lock') }}
 
   windows:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:

@@ -48,7 +48,7 @@ The commands work from PowerShell and the Command Prompt, which knows only doubl
 
 ### What each platform leaves out
 
-`npm run verify` ends with a list of what it did NOT RUN. The real-desktop test runs only on Linux. GitHub runs the same command on Linux and Windows, in `.github/workflows/verify.yml`, for every push.
+`npm run verify` ends with a list of what it did NOT RUN. The real-desktop test runs only on Linux. GitHub runs the same command on Linux and Windows, in `.github/workflows/verify.yml`, for every pull request that isn't a draft, and for `main`.
 
 ## Work on it
 
