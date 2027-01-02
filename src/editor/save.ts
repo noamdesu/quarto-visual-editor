@@ -2,14 +2,16 @@
  * Writes the edited document. The original text is the baseline: whatever the edited document
  * still shares with it is copied from it, and only what is new is written as Markdown.
  */
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { Mark as ProseMirrorMark, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { align } from './align';
 import { shownSource, type Block } from './blocks';
 import { directionalDiv, withDirection, type Direction } from './direction';
 import type { QmdDocument } from './document';
+import { prefixed } from './inside';
 import { FENCE_FIRST, FENCE_LAST, lineCount, mend, SEAM } from './seams';
 import { isBlank, isHardBreak, isLineEnd, isRun, paragraphSource, type Piece } from './escape';
-import { pieces, readInline, undirected, type Part } from './inline';
+import { pieces, readInline, startsWithWord, undirected, type Mark, type MarkName, type Part } from './inline';
+import type { Visual } from './visual';
 
 /** Stands between two paragraphs where parts are compared. No part can contain it. */
 const BREAK = '\0break';
@@ -17,12 +19,23 @@ const BREAK = '\0break';
 const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 const keyOf = (part: Part) => (part.protected ? `\0${part.source}` : part.text);
+/** The same, and the formatting it stands in, in whatever order. */
+const formattedKey = (part: Part) =>
+  keyOf(part) + (part.marks ?? []).map(({ name, delimiter }) => `\0${name}${delimiter}`).sort().join('');
 const keys = new WeakMap<readonly Part[], string>();
 /** What a paragraph shows, as one string to compare. */
 function joined(parts: readonly Part[]): string {
   let key = keys.get(parts);
-  if (key === undefined) keys.set(parts, key = parts.map(keyOf).join(''));
+  if (key === undefined) keys.set(parts, key = parts.map(formattedKey).join(''));
   return key;
+}
+
+/** What a paragraph holds but for the delimiters of its formatting, which are written anew around what they belong to. */
+function textParts(source: string, visual: Visual): Part[] {
+  const all = readInline(source, visual);
+  const places = new Map<number, number>();
+  all.forEach((part, i) => { if (!part.delimiter) places.set(i, places.size); });
+  return all.filter((part) => !part.delimiter).map((part) => (part.pair === undefined ? part : { ...part, pair: places.get(part.pair)! }));
 }
 
 /** What each paragraph shows. Nodes never change, so an untouched paragraph is read once. */
@@ -33,18 +46,24 @@ function partsOf(paragraph: ProseMirrorNode): Part[] {
     // Adjoining text nodes are one text, so that a word is never cut in two.
     const list: Part[] = [];
     let text = '';
+    let set: readonly ProseMirrorMark[] = ProseMirrorMark.none;
+    const marks = () => (set.length ? { marks: set.map(({ type, attrs }): Mark => ({ name: type.name as MarkName, delimiter: attrs.delimiter as string })) } : {});
     const flush = () => {
-      for (const piece of pieces(text.replace(/\r\n?/g, '\n'))) list.push({ text: piece, source: piece, protected: false });
+      for (const piece of pieces(text.replace(/\r\n?/g, '\n'))) list.push({ text: piece, source: piece, protected: false, ...marks() });
       text = '';
     };
     paragraph.forEach((node) => {
+      if (!ProseMirrorMark.sameSet(node.marks, set)) {
+        flush();
+        set = node.marks;
+      }
       if (node.isText) {
         text += node.text!;
         return;
       }
       flush();
       const source = node.attrs.source as string;
-      list.push({ text: source, source, protected: true });
+      list.push({ text: source, source, protected: true, ...marks() });
     });
     flush();
     parts = list;
@@ -68,13 +87,13 @@ const text = ({ parts }: Shown) => joined(parts);
 
 /** Remembers how the original's paragraphs read, for as long as the document is open. */
 const originals = new WeakMap<readonly Block[], Paragraph[]>();
-function paragraphsOf(source: string, blocks: readonly Block[]): Paragraph[] {
+function paragraphsOf(source: string, blocks: readonly Block[], visual: Visual): Paragraph[] {
   let paragraphs = originals.get(blocks);
   if (!paragraphs) {
     paragraphs = blocks.filter(({ kind }) => kind === 'paragraph')
       .map(({ from, to, wrapped }) => {
         const inner = wrapped ?? { from, to };
-        return { from, to, inner, direction: wrapped?.direction ?? null, parts: readInline(source.slice(inner.from, inner.to)) };
+        return { from, to, inner, direction: wrapped?.direction ?? null, parts: textParts(source.slice(inner.from, inner.to), visual) };
       });
     originals.set(blocks, paragraphs);
   }
@@ -85,13 +104,13 @@ interface Written { saved: string; paragraphs: string[] }
 
 export const serialize = (document: QmdDocument): string => write(document).saved;
 
-/** The whole file, and the inside of each paragraph in it. */
+/** The whole file, and the inside of each paragraph that no other block holds. */
 function write(document: QmdDocument): Written {
   const { source, blocks, root } = document;
   const front = root.firstChild;
-  if (front?.attrs.kind !== 'metadata' || blocks[0]?.kind === 'metadata') return withoutNewFrontMatter(document);
+  if (front?.attrs.kind !== 'metadata' || blocks[0]?.kind === 'metadata') return writeBlocks(document);
   // Front matter that was added goes above everything else, which is written as if it weren't there.
-  const rest = withoutNewFrontMatter({ source, blocks, root: root.copy(root.content.cut(front.nodeSize)) });
+  const rest = writeBlocks({ ...document, root: root.copy(root.content.cut(front.nodeSize)) });
   if (!front.childCount) return rest;
   const [, mark, body] = /^(\ufeff?)([^]*)$/.exec(rest.saved)!;
   const ending = endingNear(source, 0);
@@ -99,9 +118,10 @@ function write(document: QmdDocument): Written {
   return { ...rest, saved: mark + written + ending + (/^[ \t]*(?:[\r\n]|$)/.test(body!) ? '' : ending) + body };
 }
 
-function withoutNewFrontMatter({ source, blocks, root }: QmdDocument): Written {
+/** `root` may also be a block that holds others, and `source` its inside. `ending` is for one that has no line ending of its own. */
+function writeBlocks({ source, blocks, root, visual }: QmdDocument, ending?: string): Written {
   const written: string[] = [];
-  const paragraphs = paragraphsOf(source, blocks);
+  const paragraphs = paragraphsOf(source, blocks, visual);
   const findMoved = movedFrom(paragraphs, root);
   const start = source.startsWith('\ufeff') ? 1 : 0;
   let saved = source.slice(0, start);
@@ -109,7 +129,7 @@ function withoutNewFrontMatter({ source, blocks, root }: QmdDocument): Written {
   let next = 0; // The next original paragraph.
   let child = 0;
   let front = 0; // Where the front matter ends in `saved`.
-  // Other raw blocks are edited but never added or removed, so they divide both documents into the same stretches of paragraphs.
+  // Other blocks are edited but never added or removed, so they divide both documents into the same stretches of paragraphs.
   for (let i = 0; i <= blocks.length; i += 1) {
     const block = blocks[i];
     if (block?.kind === 'paragraph') continue;
@@ -121,28 +141,51 @@ function withoutNewFrontMatter({ source, blocks, root }: QmdDocument): Written {
       if (!isEmpty(parts)) now.push({ parts, direction: root.child(child).attrs.direction as Direction | null });
     }
     const to = block ? block.from : source.length;
-    saved += stretch(source, old, now, findMoved, written, { from: at, to, after: at > start, before: block !== undefined });
+    saved += stretch(source, old, now, findMoved, written, { from: at, to, after: at > start, before: block !== undefined, ending: endingNear(source, at, ending), visual });
     if (block) {
-      const raw = root.maybeChild(child);
-      if (!raw || raw.type.name !== 'source') throw new Error('not saved, because a raw block is missing');
+      const node = root.maybeChild(child);
+      const holds = block.kind === 'quote' || block.kind === 'list';
+      if (node?.type.name !== (holds ? block.kind : 'source')) throw new Error('not saved, because a block is missing');
       child += 1;
-      const text = rawSource(source, block, raw.textContent);
+      const near = endingNear(source, block.from, ending);
+      const text = holds ? holderSource(source, block, node, visual, near) : rawSource(source, block, node.textContent, near);
       const loose = (fence: RegExp) => (fence.test(source.slice(block.from, block.to)) && !fence.test(text) ? SEAM : '');
       saved += loose(FENCE_FIRST) + text + loose(FENCE_LAST);
       at = block.to;
       if (block.kind === 'metadata') front = saved.length;
     }
   }
-  return { saved: mend(saved, endingNear(source, source.length), front), paragraphs: written };
+  return { saved: mend(saved, endingNear(source, source.length, ending), front), paragraphs: written };
+}
+
+/** A line may leave out the prefixes of all the blocks it is in, but not of some. Where lines came or went, one that changed gets them all. */
+function holderSource(source: string, block: Block, node: ProseMirrorNode, visual: Visual, ending: string): string {
+  const text = heldSource(source, block, node, visual, ending, true);
+  return lineCount(text) === lineCount(source.slice(block.from, block.to)) ? text : heldSource(source, block, node, visual, ending, false);
+}
+
+/** A block that holds others: each of them is saved as a document is, and its lines get their prefixes back. */
+function heldSource(source: string, { kind, from, to, inside, items = [] }: Block, node: ProseMirrorNode, visual: Visual, ending: string, mayLeaveOut: boolean): string {
+  if (inside) {
+    const { saved } = writeBlocks({ ...inside, root: node, visual }, ending);
+    return saved === inside.source ? source.slice(from, to) : prefixed(kind as 'quote' | 'item', inside, saved, mayLeaveOut);
+  }
+  if (node.childCount !== items.length) throw new Error('not saved, because a list item is missing');
+  let written = '';
+  let at = from;
+  items.forEach((item, i) => {
+    written += source.slice(at, item.from) + heldSource(source, item, node.child(i), visual, ending, mayLeaveOut);
+    at = item.to;
+  });
+  return written;
 }
 
 /** A raw block is written exactly as it was typed. What it keeps of the original has its own line endings and bidi controls. */
-function rawSource(source: string, { from, to }: Block, text: string): string {
+function rawSource(source: string, { from, to }: Block, text: string, ending: string): string {
   const original = source.slice(from, to);
   if (text === shownSource(original)) return original;
   const before = pieces(original);
   const after = pieces(shownSource(text));
-  let ending = endingNear(source, from);
   let written = '';
   const kept = align(before.map(shownSource), after);
   // A control whose line moved is written where it went. The block never gets more of them than it had.
@@ -174,8 +217,8 @@ function movedFrom(paragraphs: Paragraph[], root: ProseMirrorNode): FindMoved {
   };
 }
 
-/** Where a stretch lies in the source, and whether another block comes `before` its end or `after` its start. */
-interface Place { from: number; to: number; after: boolean; before: boolean }
+/** Where a stretch lies in the source, whether another block comes `before` its end or `after` its start, and how to read and write there. */
+interface Place { from: number; to: number; after: boolean; before: boolean; ending: string; visual: Visual }
 
 /** For each paragraph, the original it was kept from, or -1. A change of direction alone keeps it. */
 function keptFrom(old: Paragraph[], now: Shown[]): number[] {
@@ -196,14 +239,13 @@ function keptFrom(old: Paragraph[], now: Shown[]): number[] {
   return kept;
 }
 
-function stretch(source: string, old: Paragraph[], now: Shown[], findMoved: FindMoved, written: string[], { from, to, after, before }: Place): string {
+function stretch(source: string, old: Paragraph[], now: Shown[], findMoved: FindMoved, written: string[], { from, to, after, before, ending, visual }: Place): string {
   const kept = keptFrom(old, now);
   const inside = ({ inner }: Paragraph) => source.slice(inner.from, inner.to);
   if (old.length === now.length && kept.every((index, i) => index === i && old[i]!.direction === now[i]!.direction)) {
     written.push(...old.map(inside));
     return source.slice(from, to);
   }
-  const ending = endingNear(source, from);
   const separator = ending + ending;
 
   /** Puts a paragraph in the div its direction asks for: its original one, or else a new one. */
@@ -257,7 +299,7 @@ function stretch(source: string, old: Paragraph[], now: Shown[], findMoved: Find
     const write = (upTo: number) => {
       if (first === upTo) return;
       if (moved) body += separator;
-      body += rewrite(replaced, now.slice(first, upTo), replaced.slice(1).map((_, k) => gapBefore(last + 2 + k)), ending, wrap);
+      body += rewrite(replaced, now.slice(first, upTo), replaced.slice(1).map((_, k) => gapBefore(last + 2 + k)), ending, wrap, visual);
       moved += 1;
     };
     for (let j = i; j < end; j += 1) {
@@ -276,10 +318,10 @@ function stretch(source: string, old: Paragraph[], now: Shown[], findMoved: Find
   return lead + body + trail;
 }
 
-/** The line ending used just before `at`, or else the first one in the file. */
-function endingNear(source: string, at: number): string {
+/** The line ending used just before `at`, or else the first one in the text. */
+function endingNear(source: string, at: number, otherwise = '\n'): string {
   const before = source.slice(0, at).match(/\r\n|\n|\r/g);
-  return before?.at(-1) ?? /\r\n|\n|\r/.exec(source)?.[0] ?? '\n';
+  return before?.at(-1) ?? /\r\n|\n|\r/.exec(source)?.[0] ?? otherwise;
 }
 
 /** Quotation marks point at each other by their place in what was read as one text. */
@@ -289,8 +331,45 @@ function pairUp(parts: readonly Part[], partners: Map<Part, Part>): void {
 
 type Wrap = (text: string, direction: Direction | null, original?: Paragraph) => string;
 
+/** With more moves than this in one place, what is left counts as typed. */
+const MOVES = 20;
+
+/**
+ * Adds to `kept` what has moved past something else that was kept. A dash alone may as well have been typed, so a paragraph
+ * counts as moved only where a word and what stands beside it are both found again. For the same reason, a mark that was
+ * found alone in a paragraph that kept its words from another one is given up.
+ */
+function keepMoved(before: readonly Part[], after: readonly Part[], kept: number[]): void {
+  const isText = (part: Part) => part.text !== BREAK && part.text !== SEAM;
+  const paragraphOf = (parts: readonly Part[]) => parts.map(((at) => (part: Part) => (part.text === BREAK ? at++ : at))(0));
+  const [from, to] = [paragraphOf(before), paragraphOf(after)];
+  const isWord = (i: number) => !after[i]!.protected && startsWithWord(after[i]!.text);
+  const words = new Set(kept.flatMap((index, i) => (index !== -1 && isWord(i) ? [`${from[index]} ${to[i]}`, `${to[i]}`] : [])));
+  const alone = kept.flatMap((index, i) => (index !== -1 && isText(after[i]!) && !after[i]!.protected && !isWord(i)
+    && words.has(`${to[i]}`) && !words.has(`${from[index]} ${to[i]}`)
+    && ![-1, 1].some((step) => kept[i + step] === index + step) ? [i] : []));
+  for (const i of alone) kept[i] = -1;
+  const used = new Set(kept);
+  for (let moves = 0; moves < MOVES; moves += 1) {
+    const old = before.flatMap((part, i) => (!used.has(i) && isText(part) ? [i] : []));
+    const now = after.flatMap((part, i) => (kept[i] === -1 && isText(part) ? [i] : []));
+    if (!old.length || !now.length) return;
+    const found = new Map(align(old.map((i) => keyOf(before[i]!)), now.map((i) => keyOf(after[i]!)))
+      .flatMap((index, i) => (index === -1 ? [] : [[now[i]!, old[index]!] as const])));
+    const pair = (i: number) => `${from[found.get(i)!]} ${to[i]}`;
+    const moved = new Set([...found].filter(([i, index]) => isWord(i)
+      && [-1, 1].some((step) => found.get(i + step) === index + step)).map(([i]) => pair(i)));
+    if (!moved.size) return;
+    for (const [i, index] of found) {
+      if (!moved.has(pair(i))) continue;
+      kept[i] = index;
+      used.add(index);
+    }
+  }
+}
+
 /** `gaps` holds what stood between the original paragraphs. */
-function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string, wrap: Wrap): string {
+function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string, wrap: Wrap, visual: Visual): string {
   const breakPart: Part = { text: BREAK, source: '', protected: false };
   const flatten = (list: Part[][]) => list.flatMap((parts, i) => (i ? [breakPart, ...parts] : parts));
   const after = flatten(now.map(({ parts }) => parts));
@@ -303,13 +382,14 @@ function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string,
     return parts.flatMap((part) => {
       const inside = part.protected && !still.has(part.source) ? undirected(part.source) : undefined;
       if (!inside?.bare) return [part];
-      const inner = readInline(inside.source);
+      const inner = textParts(inside.source, visual);
       pairUp(inner, partners);
       return [edge, ...inner, edge];
     });
   });
   const before = flatten(lists);
   const kept = align(before.map(keyOf), after.map(keyOf));
+  keepMoved(before, after, kept);
   // A bidi control inside a construct that changed is still in the file, and stays there.
   const matched = new Set(kept);
   const loose = before.flatMap((part, i) => (matched.has(i) ? [] : part.source.match(BIDI_CONTROLS) ?? []));
@@ -320,7 +400,7 @@ function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string,
   const gapAt = new Map<number, string>();
   before.forEach((part, i) => { if (part === breakPart) gapAt.set(i, gaps[gapAt.size]!); });
 
-  const neighbour = (list: Part[], at: number) => (list[at] ? keyOf(list[at]!) : BREAK);
+  const neighbour = (list: Part[], at: number) => (list[at] ? formattedKey(list[at]!) : BREAK);
   let written = '';
   let paragraph: Piece[] = [];
   let finished = 0;
@@ -345,11 +425,11 @@ function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string,
     if (origin) {
       owner ??= ownerAt[index];
       const same = (step: number) => neighbour(before, index + step) === neighbour(after, i + step);
-      const settled = same(-1) && same(1);
+      const settled = same(-1) && same(0) && same(1);
       let next = index;
       while (isBlank(before[next])) next += 1;
       const trailing = next > index && (!before[next] || before[next] === breakPart || isLineEnd(before[next]));
-      paragraph.push({ ...origin, origin, settled, settledFar: settled && same(-2) && same(2), trailing });
+      paragraph.push({ ...origin, marks: part.marks ?? [], origin, settled, settledFar: settled && same(-2) && same(2), trailing });
       return;
     }
     const added = part.source.replace(BIDI_CONTROLS, known).replace(/\r\n|\n|\r/g, ending);
@@ -383,7 +463,7 @@ export function trimmed(paragraph: ProseMirrorNode, { from, to }: Range): Range 
 /** A part of a paragraph as Markdown that can stand in brackets, written as the file has it, without the directions set inside it. */
 export function phraseSource(document: QmdDocument, paragraph: ProseMirrorNode, { from, to }: Range): string {
   const shownNow = document.root.children.filter((node) => node.type.name === 'paragraph' && !isEmpty(partsOf(node)));
-  const before = readInline(write(document).paragraphs[shownNow.indexOf(paragraph)]!);
+  const before = textParts(write(document).paragraphs[shownNow.indexOf(paragraph)]!, document.visual);
   const after = partsOf(paragraph);
   const kept = align(before.map(keyOf), after.map(keyOf));
   const partners = new Map<Part, Part>();
@@ -401,14 +481,14 @@ export function phraseSource(document: QmdDocument, paragraph: ProseMirrorNode, 
     if (at <= from || start >= to) return;
     const free = part.protected ? undirected(part.source) : undefined;
     if (free?.bare) {
-      const inner = readInline(free.source);
+      const inner = textParts(free.source, document.visual);
       read(inner);
-      phrase.push(...inner.map((piece) => ({ ...piece, origin: piece })));
+      phrase.push(...inner.map((piece) => ({ ...piece, marks: [...(part.marks ?? []), ...(piece.marks ?? [])], origin: piece })));
     } else if (free) phrase.push({ ...part, text: free.source, source: free.source });
     else if (part.protected || (from <= start && at <= to)) {
       const origin = before[kept[i]!];
       phrase.push(origin ? { ...origin, origin } : { ...part });
-    } else for (const text of pieces(part.text.slice(Math.max(0, from - start), to - start))) phrase.push({ text, source: text, protected: false });
+    } else for (const text of pieces(part.text.slice(Math.max(0, from - start), to - start))) phrase.push({ ...part, text, source: text });
   });
   const joins = (i: number) => phrase[i]?.origin !== undefined && follows.get(phrase[i]!.origin!) === phrase[i + 1]?.origin && phrase[i + 1] !== undefined;
   phrase.forEach((piece, i) => {

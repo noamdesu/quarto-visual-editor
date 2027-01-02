@@ -2,10 +2,11 @@
  * The document model. The original text is kept whole beside what the editor shows, and saving
  * copies from it everything that wasn't edited, instead of writing Markdown anew.
  */
-import { getSchema, Node, type Extensions } from '@tiptap/core';
+import { getSchema, Mark, Node, type Extensions } from '@tiptap/core';
 import type { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
 import { scan, shownSource, type Block, type BlockKind } from './blocks';
-import { constructDirection, readInline } from './inline';
+import { constructDirection, readInline, type MarkName, type Part } from './inline';
+import { VISUAL, type Visual } from './visual';
 
 export { serialize } from './save';
 
@@ -14,6 +15,8 @@ export interface QmdDocument {
   source: string;
   /** Where the blocks of `source` are. */
   blocks: readonly Block[];
+  /** Which constructs `root` shows as formatted text. */
+  visual: Visual;
   /** What the editor shows. This is the part that changes. */
   root: ProseMirrorNode;
 }
@@ -22,13 +25,18 @@ const direction: Partial<Record<BlockKind, string>> = {
   metadata: 'ltr', code: 'ltr', // `source` is decided line by line in directions.ts.
 };
 
+/** How new formatting is written. */
+const DELIMITERS: Record<MarkName, string> = { strong: '**', emphasis: '*', strikeout: '~~', superscript: '^', subscript: '~' };
+
+const BLOCKS = '(paragraph | source | quote | list)*';
+
 export const extensions: Extensions = [
-  Node.create({ name: 'doc', topNode: true, content: '(paragraph | source)*' }),
+  Node.create({ name: 'doc', topNode: true, content: BLOCKS }),
   Node.create({ name: 'text' }),
   Node.create({
     name: 'paragraph',
     content: '(text | protected)*',
-    marks: '',
+    marks: '_',
     whitespace: 'pre',
     // Set by hand or by the file. Null follows the text. A pasted page's own directions aren't the user's choice.
     addAttributes: () => ({
@@ -74,6 +82,23 @@ export const extensions: Extensions = [
       return ['p', { 'data-raw': '', 'data-kind': kind, dir: direction[kind], spellcheck: kind === 'source' ? undefined : 'false' }, 0];
     },
   }),
+  // Blocks that hold others. Nothing parses to them yet, so pasting can't add one.
+  Node.create({ name: 'quote', content: BLOCKS, renderHTML: () => ['blockquote', 0] }),
+  Node.create({
+    name: 'list',
+    content: 'item+',
+    addAttributes: () => ({ start: { default: null, rendered: false } }),
+    renderHTML: ({ node }) => (node.attrs.start === null ? ['ul', 0] : ['ol', { start: node.attrs.start as number }, 0]),
+  }),
+  Node.create({ name: 'item', content: BLOCKS, renderHTML: () => ['li', 0] }),
+  // Nothing parses to these either.
+  ...Object.entries({ strong: 'strong', emphasis: 'em', strikeout: 's', superscript: 'sup', subscript: 'sub' } satisfies Record<MarkName, string>)
+    .map(([name, tag]) => Mark.create({
+      name,
+      // What the file has around it. New text in it gets the same.
+      addAttributes: () => ({ delimiter: { default: DELIMITERS[name as MarkName], rendered: false } }),
+      renderHTML: () => [tag, 0],
+    })),
 ];
 
 export const isRaw = (node: ProseMirrorNode | null | undefined): boolean => node?.type.name === 'source';
@@ -83,35 +108,47 @@ const schema = getSchema(extensions);
 /** What a new document starts as. */
 export const NEW_DOCUMENT = '---\nformat:\n  typst:\n    citeproc: true\n---\n';
 
-export function parse(source: string): QmdDocument {
-  const blocks = scan(source);
-  const nodes = blocks.map(({ kind, from, to, wrapped }) => {
-    if (kind === 'paragraph') {
-      return schema.node('paragraph', { direction: wrapped?.direction ?? null }, inlineNodes(schema, source.slice(wrapped?.from ?? from, wrapped?.to ?? to)));
-    }
-    const text = source.slice(from, to);
-    return schema.node('source', { kind }, schema.text(shownSource(text)));
-  });
-  // A file with no text yet needs somewhere to type.
+export function parse(source: string, visual: Visual = VISUAL): QmdDocument {
+  const blocks = scan(source, visual);
+  return { source, blocks, visual, root: schema.node('doc', null, nodesOf(source, blocks, visual)) };
+}
+
+function nodesOf(source: string, blocks: readonly Block[], visual: Visual): ProseMirrorNode[] {
+  const nodes = blocks.map((block) => nodeOf(source, block, visual));
+  // A file or a block with no text yet needs somewhere to type.
   if (blocks.every(({ kind }) => kind === 'metadata')) nodes.push(schema.node('paragraph'));
-  return { source, blocks, root: schema.node('doc', null, nodes) };
+  return nodes;
+}
+
+function nodeOf(source: string, { kind, from, to, wrapped, inside, items }: Block, visual: Visual): ProseMirrorNode {
+  const text = source.slice(from, to);
+  if (kind === 'paragraph') {
+    return schema.node('paragraph', { direction: wrapped?.direction ?? null }, inlineNodes(schema, wrapped ? source.slice(wrapped.from, wrapped.to) : text, visual));
+  }
+  if (inside) return schema.node(kind, null, nodesOf(inside.source, inside.blocks, visual));
+  if (items) {
+    const start = /^ *(\d+)/.exec(text)?.[1];
+    return schema.node('list', { start: start === undefined ? null : Number(start) }, items.map((item) => nodeOf(source, item, visual)));
+  }
+  return schema.node('source', { kind }, schema.text(shownSource(text)));
 }
 
 /** What the editor shows for the inside of a paragraph. */
-export function inlineNodes(schema: Schema, source: string): ProseMirrorNode[] {
+export function inlineNodes(schema: Schema, source: string, visual: Visual): ProseMirrorNode[] {
   const content: ProseMirrorNode[] = [];
   let text = '';
+  let around: Part['marks'];
+  const marks = () => around?.map(({ name, delimiter }) => schema.mark(name, { delimiter }));
   const flush = () => {
-    if (text) content.push(schema.text(text));
+    if (text) content.push(schema.text(text, marks()));
     text = '';
   };
-  for (const part of readInline(source)) {
-    if (!part.protected) {
-      text += part.text;
-      continue;
-    }
-    flush();
-    content.push(schema.node('protected', { source: part.source }));
+  for (const part of readInline(source, visual)) {
+    if (part.delimiter || part.protected) flush();
+    if (part.delimiter) continue;
+    around = part.marks;
+    if (part.protected) content.push(schema.node('protected', { source: part.source }, undefined, marks()));
+    else text += part.text;
   }
   flush();
   return content;

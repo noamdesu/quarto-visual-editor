@@ -1,6 +1,7 @@
 /** Edits a document the way the window does, without a window. */
 import { Transform } from '@tiptap/pm/transform';
 import { parse, serialize } from '../../src/editor/document';
+import { VISUAL, type Visual } from '../../src/editor/visual';
 
 export interface Hands {
   /** Puts `text` in place of the first `found`, as typing over a selection does. */
@@ -19,9 +20,9 @@ export interface Hands {
   add: (start: string, text: string) => void;
 }
 
-/** Opens `source`, edits it the way the window does, and returns what would be saved. */
-export function edited(source: string, edit: (hands: Hands) => void): string {
-  const opened = parse(source);
+/** Opens `source`, edits it the way the window does, and returns what would be saved. `visual` is what the window edits as text. */
+export function edited(source: string, edit: (hands: Hands) => void, visual: Visual = VISUAL): string {
+  const opened = parse(source, visual);
   const tr = new Transform(opened.root);
   const { schema } = opened.root.type;
   const find = (found: string, block = 'paragraph') => {
@@ -33,7 +34,8 @@ export function edited(source: string, edit: (hands: Hands) => void): string {
     return at;
   };
   const replace = (at: number, found: string, text: string) => {
-    if (text) tr.replaceWith(at, at + found.length, schema.text(text));
+    // Typing over formatted text goes on with its formatting.
+    if (text) tr.replaceWith(at, at + found.length, schema.text(text, tr.doc.nodeAt(at)!.marks));
     else tr.delete(at, at + found.length);
   };
   edit({

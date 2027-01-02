@@ -1,6 +1,10 @@
-/** How many milliseconds something takes: the best of three, because the checks running beside a test can hold any one reading up. */
+/**
+ * How many milliseconds of processor time something takes: the best of three. Time on the clock would also count the waiting
+ * for the checks that run beside a test.
+ */
 export const timeOf = (run: () => unknown): number => Math.min(...[1, 2, 3].map(() => {
-  const start = performance.now();
+  const start = process.cpuUsage();
   run();
-  return performance.now() - start;
+  const { user, system } = process.cpuUsage(start);
+  return (user + system) / 1000;
 }));
