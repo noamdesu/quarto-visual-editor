@@ -1,9 +1,14 @@
 /** Finds the blocks of a document by their first and last lines. */
 
 import { explicitDirection, type Direction } from './direction';
+import type { Inside } from './inside';
+import { NOTHING, type Visual } from './visual';
 
-/** All but `paragraph` are raw blocks: shown and edited as they are written. `source` is anything not edited visually yet. */
-export type BlockKind = 'metadata' | 'code' | 'paragraph' | 'source';
+/**
+ * `quote`, `list` and `item` hold other blocks. The rest but `paragraph` are raw blocks: shown and edited as they are written.
+ * `source` is anything not edited visually yet.
+ */
+export type BlockKind = 'metadata' | 'code' | 'paragraph' | 'source' | 'quote' | 'list' | 'item';
 
 /** Offsets into the whole text. The line ending after a block isn't part of it. */
 export interface Block {
@@ -13,6 +18,10 @@ export interface Block {
   unclosed?: Unclosed;
   /** For a paragraph alone in a div that only sets its direction: that direction, and where the paragraph itself is. */
   wrapped?: Wrapped;
+  /** What a quote or a list item holds. */
+  inside?: Inside;
+  /** The items of a list. */
+  items?: readonly Block[];
 }
 export interface Wrapped { direction: Direction; from: number; to: number }
 
@@ -71,14 +80,40 @@ const YAML_KEY = /^[^\s:#][^\s:]*:(?:[ \t]|$)/;
 /** A first line that makes the indented lines after it its own: a list item or a footnote. */
 const ITEM = new RegExp(String.raw`^(?:${LIST_MARKER}(?:[ \t]|$)|\[\^[^\]]+\]:)`);
 
+/** How a quote's line starts, and how a list item does in Quarto 2. With more blanks or a tab after the marker, it reads some otherwise. */
+const QUOTED = /^ {0,3}> ?/;
+const ITEM_START = /^( {0,3})(?:[-*+]|\d{1,9}([.)]))(?: {1,4}(?=[^ \t])| *$)/;
+const isRule = (line: string) => RULED.test(line) && /\S[ \t]*\S/.test(line);
+/** The end of a list's marker, which tells it from another list, or undefined where no item starts. */
+const markerOf = (line: string): string | undefined => {
+  const found = isRule(line) ? null : ITEM_START.exec(line);
+  return found ? found[2] ?? line.charAt(found[1]!.length) : undefined;
+};
+/** An item that ends a paragraph above it. An empty one is left in doubt. */
+const ITEM_INTERRUPTS = /^ {0,3}(?:[-*+]|1[.)]) {1,4}[^ \t]/;
+/** What ends a quote or a list on a line that has no prefix. */
+const ENDS_BLOCK = /^(?:#{1,6}[ \t]|>|`{3}|~{3}|:{3})/;
+/** Real text is never nested this deep. A limit keeps the time it takes to read in proportion to the length. */
+const DEEPEST = 16;
+
+/** Where a text stands when it is the inside of a block. */
+interface Within { lazy: readonly boolean[]; depth: number }
+
 /** Finds where the construct that opens on a line ends. */
-function constructs(source: string) {
+function constructs(source: string, within?: Within) {
   const lines = splitLines(source);
   const text = (i: number) => lines[i]!.text;
   const blank = (i: number) => i >= lines.length || BLANK.test(text(i));
   const find = (from: number, test: (line: string) => boolean) => {
     for (let i = from; i < lines.length; i += 1) if (test(text(i))) return i;
     return -1;
+  };
+  /** What wasn't found from some line on isn't there from a later one either. Looking again each time would take long. */
+  const missing = new Set<string>();
+  const findEnd = (from: number, end: string, test: (line: string) => boolean) => {
+    const found = missing.has(end) ? -1 : find(from, test);
+    if (found === -1) missing.add(end);
+    return found;
   };
 
   /** What was last found to have no end. */
@@ -113,7 +148,7 @@ function constructs(source: string) {
     if (prefix === undefined || fence === undefined) return -1;
     const nested = !/^ {0,3}$/.test(prefix);
     const close = new RegExp(`^${nested ? '[ \\t>]*' : ' {0,3}'}${fence[0]}{${fence.length},}[ \\t]*$`);
-    const end = find(i + 1, (line) => close.test(line));
+    const end = findEnd(i + 1, close.source, (line) => close.test(line));
     // Inside a quote, a fence with no end is too doubtful to claim the rest of the file.
     return end !== -1 || prefix.includes('>') ? end : openEnd(i, 'code');
   }
@@ -122,7 +157,7 @@ function constructs(source: string) {
   function commentEnd(i: number): number {
     const open = (line: string) => line.lastIndexOf('<!--') > line.lastIndexOf('-->');
     if (!open(text(i))) return -1;
-    return find(i + 1, (line) => line.includes('-->') && !open(line));
+    return findEnd(i + 1, '-->', (line) => line.includes('-->') && !open(line));
   }
 
   function divEnd(i: number): number {
@@ -139,8 +174,8 @@ function constructs(source: string) {
 
   function verbatimEnd(i: number): number {
     const [, tag, environment] = VERBATIM_OPEN.exec(text(i)) ?? [];
-    if (tag) return find(i, (line) => line.toLowerCase().includes(`</${tag.toLowerCase()}`));
-    if (environment) return find(i, (line) => line.includes(`\\end{${environment}}`));
+    if (tag) return findEnd(i, tag.toLowerCase(), (line) => line.toLowerCase().includes(`</${tag.toLowerCase()}`));
+    if (environment) return findEnd(i, `\\end{${environment}}`, (line) => line.includes(`\\end{${environment}}`));
     return -1;
   }
 
@@ -158,7 +193,7 @@ function constructs(source: string) {
 
   /** The block that starts on line `i`, if it has a definite end of its own. */
   function delimited(i: number): [BlockKind, number] | undefined {
-    if (i === 0 && /^---[ \t]*$/.test(text(0)) && !blank(1)) {
+    if (i === 0 && !within && /^---[ \t]*$/.test(text(0)) && !blank(1)) {
       const end = find(1, (line) => /^(?:---|\.\.\.)[ \t]*$/.test(line));
       if (end !== -1) return ['metadata', end];
       const key = find(1, (line) => !line.startsWith('#'));
@@ -173,9 +208,9 @@ function constructs(source: string) {
   return { lines, text, blank, codeEnd, commentEnd, verbatimEnd, delimited, found };
 }
 
-/** Finds the blocks in order. Whatever lies between two of them is blank. */
-export function scan(source: string): Block[] {
-  const { lines, text, blank, codeEnd, commentEnd, delimited, found: state } = constructs(source);
+/** Finds the blocks in order. Whatever lies between two of them is blank. `visual` says which of them are opened up. */
+export function scan(source: string, visual: Visual = NOTHING, within?: Within): Block[] {
+  const { lines, text, blank, codeEnd, commentEnd, delimited, found: state } = constructs(source, within);
   const blocks: Block[] = [];
   const wrapped = (first: number, last: number): Wrapped | undefined => {
     if (!ONLY_DIRECTION.test(text(first)) || last < first + 2) return undefined;
@@ -186,8 +221,129 @@ export function scan(source: string): Block[] {
   };
   const add = (kind: BlockKind, first: number, last: number, unclosed?: Unclosed) =>
     blocks.push({ kind, from: lines[first]!.from, to: lines[last]!.to, ...(unclosed && { unclosed }) });
+
+  /** Up to here, a block that holds others was looked for and its structure was in doubt. It stays a raw block. */
+  let doubtful = -1;
+  const depth = (within?.depth ?? 0) + 1;
+  const mayGoOn = (i: number) => !blank(i - 1) && (!within || within.lazy[i] === true);
+
+  /** Reads the lines of a block without their prefixes. Undefined when it isn't certain that they all belong to it. */
+  function read(first: number, prefixes: string[], lazy: boolean[]): Inside | undefined {
+    const last = first + prefixes.length - 1;
+    const starts: number[] = [];
+    let inner = '';
+    for (let i = first; i <= last; i += 1) {
+      if (commentEnd(i) > last) return undefined;
+      starts.push(inner.length);
+      inner += text(i).slice(prefixes[i - first]!.length) + (i < last ? source.slice(lines[i]!.to, lines[i + 1]!.from) : '');
+    }
+    const blocks = scan(inner, visual, { lazy, depth });
+    if (blocks.some(({ unclosed }) => unclosed)) return undefined;
+    // Only a paragraph goes on without the prefix. A block that holds others has looked into it already.
+    let at = 0;
+    const certain = starts.every((start, i) => {
+      if (!lazy[i]) return true;
+      while (blocks[at] && blocks[at]!.to < start) at += 1;
+      const block = blocks[at];
+      if (!block || block.from >= start || block.wrapped) return false;
+      // One that is set in, but not far enough, is only certain right below the text it belongs to.
+      return block.kind === 'paragraph' || (!prefixes[i] && (block.kind === 'quote' || block.kind === 'list'));
+    });
+    return certain ? { source: inner, prefixes, lazy, blocks } : undefined;
+  }
+
+  /** What a line with no prefix does to the block above it. Undefined when that is in doubt. */
+  function unprefixed(i: number): 'ends' | 'goes on' | undefined {
+    const line = text(i);
+    if (ENDS_BLOCK.test(line) || (/^\S/.test(line) && markerOf(line))) return 'ends';
+    return mayGoOn(i) && !opensBlock(line.trimStart(), true) ? 'goes on' : undefined;
+  }
+
+  function quote(first: number): Block | undefined {
+    const prefixes: string[] = [];
+    const lazy: boolean[] = [];
+    let i = first;
+    for (; !blank(i); i += 1) {
+      const prefix = QUOTED.exec(text(i))?.[0];
+      // Below an empty line of the quote, Quarto 2 takes some of these lines in.
+      const isOpen = i > first && BLANK.test(text(i - 1).slice(prefixes.at(-1)!.length));
+      const does = prefix !== undefined ? 'goes on' : isOpen ? undefined : unprefixed(i);
+      if (does === 'ends') break;
+      if (!does) {
+        doubtful = i;
+        return undefined;
+      }
+      prefixes.push(prefix ?? '');
+      lazy.push(prefix === undefined);
+    }
+    doubtful = i - 1;
+    const inside = read(first, prefixes, lazy);
+    return inside && { kind: 'quote', from: lines[first]!.from, to: lines[i - 1]!.to, inside };
+  }
+
+  function list(first: number): Block | undefined {
+    const marker = markerOf(text(first));
+    const items: Block[] = [];
+    let i = first;
+    while (i < lines.length && markerOf(text(i)) === marker) {
+      const start = i;
+      const own = ITEM_START.exec(text(i))![0];
+      const empty = own.length === text(i).length;
+      const prefixes = [own];
+      const lazy = [false];
+      let last = i;
+      for (i += 1; i < lines.length; i += 1) {
+        const line = text(i);
+        const indent = /^ */.exec(line)![0].length;
+        let goesOn = false;
+        if (blank(i)) {
+          prefixes.push(line.slice(0, own.length));
+          lazy.push(false);
+          continue;
+        }
+        if (indent < own.length) {
+          const isNext = markerOf(line) === marker;
+          // Right below text, Quarto 2 takes a number that is set in for more text.
+          const isText = isNext && /\d/.test(own) && !blank(i - 1) && indent !== /^ */.exec(own)![0].length;
+          if ((isNext && !isText) || blank(i - 1)) break;
+          const does = isText ? undefined : unprefixed(i);
+          if (does === 'ends') break;
+          goesOn = does === 'goes on';
+        }
+        doubtful = i;
+        if (line[indent] === '\t' || empty || (indent < own.length && !goesOn)) return undefined;
+        prefixes.push(line.slice(0, Math.min(indent, own.length)));
+        lazy.push(goesOn);
+        last = i;
+      }
+      doubtful = Math.max(doubtful, last);
+      const count = last - start + 1;
+      const inside = read(start, prefixes.slice(0, count), lazy.slice(0, count));
+      if (!inside) return undefined;
+      items.push({ kind: 'item', from: lines[start]!.from, to: lines[last]!.to, inside });
+    }
+    return { kind: 'list', from: lines[first]!.from, to: items.at(-1)!.to, items };
+  }
+
+  /** The block that holds others and starts on line `i`, if there is one that is shown as such. */
+  function holder(i: number): Block | undefined {
+    if (i <= doubtful || depth > DEEPEST) return undefined;
+    // Inside another block, Quarto 2 joins two quotes with a blank line between them.
+    if (visual.has('quote') && QUOTED.test(text(i))) return within && blocks.at(-1)?.kind === 'quote' ? undefined : quote(i);
+    return visual.has('list') && markerOf(text(i)) ? list(i) : undefined;
+  }
+  /** Whether one may start right below a paragraph. */
+  const interrupts = (i: number) => i > doubtful && i < lines.length && depth <= DEEPEST
+    && ((visual.has('quote') && QUOTED.test(text(i))) || (visual.has('list') && ITEM_INTERRUPTS.test(text(i)) && !isRule(text(i))));
+
   for (let i = 0; i < lines.length; i += 1) {
     if (blank(i)) continue;
+    const held = holder(i);
+    if (held) {
+      blocks.push(held);
+      while (i + 1 < lines.length && lines[i + 1]!.from < held.to) i += 1;
+      continue;
+    }
     state.unclosed = undefined;
     const found = delimited(i);
     const { unclosed } = state;
@@ -206,12 +362,16 @@ export function scan(source: string): Block[] {
         commented = true;
         i = comment;
       }
-      if (blank(i + 1) || codeEnd(i + 1) !== -1 || DIV_OPEN.test(text(i + 1))) break;
+      if (blank(i + 1) || codeEnd(i + 1) !== -1 || DIV_OPEN.test(text(i + 1)) || interrupts(i + 1)) break;
       i += 1;
     }
     const run = lines.slice(first, i + 1).map((line) => line.text);
+    // Inside another block, a paragraph may be set in further than it has to be.
+    const indent = within ? /^ {0,3}(?=\S)/.exec(run[0]!)?.[0].length ?? 0 : 0;
+    run[0] = run[0]!.slice(indent);
     const plain = !commented && !run.some((line, at) => opensBlock(line, at === 0));
     add(plain ? 'paragraph' : 'source', first, i, unclosed);
+    if (plain) blocks.at(-1)!.from += indent;
   }
   return blocks;
 }

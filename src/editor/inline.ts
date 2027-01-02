@@ -6,6 +6,7 @@
  */
 
 import { directionOf, explicitDirection, firstScript, isBare, withDirection, type BlockDirection, type Direction } from './direction';
+import { NOTHING, type Visual } from './visual';
 
 export interface Part {
   /** What the editor shows: the character itself for an escape, `\n` for any line ending. */
@@ -15,7 +16,21 @@ export interface Part {
   protected: boolean;
   /** For a quotation mark that belongs to a pair, the index of the part that holds the other one. */
   pair?: number;
+  /** The formatting it stands in, outermost first. */
+  marks?: readonly Mark[];
+  /** Whether it is one of the delimiters of a mark. Those have no text. */
+  delimiter?: boolean;
 }
+
+export type MarkName = 'strong' | 'emphasis' | 'strikeout' | 'superscript' | 'subscript';
+export interface Mark { name: MarkName; delimiter: string }
+
+/** The marks each delimiter stands for. Quarto 2 refuses three stars. */
+const MARKS = new Map<string, MarkName>([
+  ['**', 'strong'], ['__', 'strong'], ['*', 'emphasis'], ['_', 'emphasis'], ['~~', 'strikeout'], ['^', 'superscript'], ['~', 'subscript'],
+]);
+/** Real text is never nested this deep. */
+const DEEPEST = 8;
 
 const WORD = String.raw`[\p{L}\p{M}\p{N}]`;
 const wordAtEnd = new RegExp(`${WORD}$`, 'u');
@@ -119,10 +134,26 @@ const TARGET = /\((?:\\[^]|[^()\\]|\([^()]*\))*\)/y;
 const CITATION = new RegExp(
   String.raw`-?@(?:\{[^{}\s]+\}|[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_]|[:.#$%&+?<>~/-](?=[\p{L}\p{N}_]))*)`, 'uy');
 /** Quarto 2 counts these as part of a word, so `-_a_` and `b,_a_` are plain text. `*a*` and `__a__` aren't affected. */
-const PLAIN_UNDERSCORE = new RegExp(String.raw`(?:-|${WORD}[,;.!?@]|[\u200e\u200f])$`, 'u');
+export const PLAIN_UNDERSCORE = new RegExp(String.raw`(?:-|${WORD}[,;.!?@]|[\u200e\u200f])$`, 'u');
 const SCRIPT = /([~^])(?!\1)(?:\\[^]|(?!\1)[^\s\\])+\1/y;
 
-export function readInline(source: string): Part[] {
+/** The parts of a paragraph. `visual` says whether formatted text is opened up, or is one protected construct. */
+export function readInline(source: string, visual: Visual = NOTHING): Part[] {
+  const parts = partsOf(source, visual.has('marks') ? [] : undefined);
+  pairQuotes(parts);
+  return parts;
+}
+
+/** The mark that a construct is, if it is one. */
+function markOf(construct: string): Mark | undefined {
+  const delimiter = /^(?:(\*+|_+|~+)|\^(?!\[))/.exec(construct)?.[0] ?? '';
+  const name = MARKS.get(delimiter);
+  // A mark that touches another with the same character is read in more than one way.
+  return name && construct.at(-1 - delimiter.length) !== delimiter[0] ? { name, delimiter } : undefined;
+}
+
+/** `around` holds the marks that `source` stands in, if those are opened up. */
+function partsOf(source: string, around?: readonly Mark[]): Part[] {
   const match = (pattern: RegExp, at: number) => {
     pattern.lastIndex = at;
     return pattern.exec(source)?.[0].length ?? 0;
@@ -248,8 +279,18 @@ export function readInline(source: string): Part[] {
   }
   flush(source.length);
   const whole = regroup(parts);
-  pairQuotes(whole);
-  return whole;
+  return around ? whole.flatMap((part, i) => opened(part, around, whole[i - 1], whole[i + 1])) : whole;
+}
+
+/** The delimiters and the inside of formatted text. Anything else stays as it is. */
+function opened(part: Part, around: readonly Mark[], previous?: Part, next?: Part): Part[] {
+  const found = part.protected && around.length < DEEPEST ? markOf(part.source) : undefined;
+  const touches = previous?.source.replace(/^\\[^]$/, '').at(-1) === found?.delimiter[0] || next?.source[0] === found?.delimiter[0];
+  const mark = touches ? undefined : found;
+  if (!mark || around.some(({ name }) => name === mark.name)) return [around.length ? { ...part, marks: around } : part];
+  const { length } = mark.delimiter;
+  const delimiter = { text: '', source: mark.delimiter, protected: true, delimiter: true };
+  return [{ ...delimiter }, ...partsOf(part.source.slice(length, -length), [...around, mark]), { ...delimiter }];
 }
 
 /** Joins what reads as one piece on the screen though the file has an escape inside it, such as `-\-`. */

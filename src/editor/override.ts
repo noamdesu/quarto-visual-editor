@@ -51,7 +51,7 @@ function setPhrase(tr: Transaction, state: EditorState, opened: QmdDocument, phr
     return fragment.size;
   };
   const construct = (source: string) => schema.node('protected', { source });
-  const shownAs = ({ source, bare }: { source: string; bare: boolean }) => (bare ? inlineNodes(schema, source) : [construct(source)]);
+  const shownAs = ({ source, bare }: { source: string; bare: boolean }) => (bare ? inlineNodes(schema, source, opened.visual) : [construct(source)]);
   const alone = loneConstruct(phrase);
   const changed = alone === undefined ? undefined : redirected(alone, direction);
   let size = to - from;

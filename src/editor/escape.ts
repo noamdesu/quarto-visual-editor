@@ -1,6 +1,8 @@
 /** Writes the parts of an edited paragraph so that Quarto 2 reads them as the editor shows them. */
 import { opensBlock } from './blocks';
 import { continuesAddress, endsInWord, isCitation, quoteRole, readInline, startsWithWord, type Part } from './inline';
+import { delimit } from './marks';
+import { NOTHING, type Visual } from './visual';
 
 /** A part on its way to the file. What is typed has only the fields of a part. */
 export interface Piece extends Part {
@@ -12,16 +14,19 @@ export interface Piece extends Part {
   settledFar?: boolean;
   /** A blank that the original has at the end of a line. */
   trailing?: boolean;
+  /** For a delimiter, whether it is the first of the two. */
+  opens?: boolean;
 }
 
 export const isBlank = (piece: Part | undefined) => piece !== undefined && !piece.protected && /^[ \t]$/.test(piece.text);
 export const isLineEnd = (piece: Part | undefined) => piece !== undefined && !piece.protected && piece.text === '\n';
 export const isHardBreak = (piece: Part | undefined) => piece !== undefined && piece.protected && /^(?:\\| {2,})[\r\n]+$/.test(piece.source);
+const MARKS: Visual = new Set(['marks'] as const);
 const startsLine = (previous: Part | undefined) => previous === undefined || isLineEnd(previous) || isHardBreak(previous);
 
 /** What the file should hold for a paragraph, or for a `phrase` in the middle of one, so that Quarto reads what the editor shows. */
 export function paragraphSource(list: Piece[], partners: Map<Part, Part>, ending: string, phrase = false): string {
-  const parts = tidy(list);
+  const parts = delimit(tidy(list));
   escapeCharacters(parts, partners, phrase ? ['[', ']'] : [' ', ' ']);
   separateConstructs(parts);
   partCitations(parts, ending);
@@ -101,7 +106,7 @@ function needsEscape(mark: string, parts: Piece[], i: number, edges: Edges): boo
       // A vowel mark right after it doesn't make it part of the word.
       return !(endsInWord(previous) && startsWithWord(next) && !/^\p{M}/u.test(next));
     case '~': case '^':
-      return hasScriptMark(parts, i);
+      return parts[i - 1]?.delimiter === true || parts[i + 1]?.delimiter === true || hasScriptMark(parts, i);
     case '<':
       return next === '!' || (!/^[\s>]/.test(next) && parts.slice(i).some((part) => part.source.includes('>')));
     case '(':
@@ -148,10 +153,11 @@ function partCitations(parts: Piece[], ending: string): void {
  * break or absorb gets a space.
  */
 function separateConstructs(parts: Piece[]): void {
+  const visual = parts.some(({ delimiter }) => delimiter) ? MARKS : NOTHING;
   for (let tries = parts.length * 2; tries > 0; tries -= 1) {
     const constructs: Construct[] = [];
     let at = 0;
-    for (const { source, protected: construct } of readInline(parts.map((part) => part.source).join(''))) {
+    for (const { source, protected: construct } of readInline(parts.map((part) => part.source).join(''), visual)) {
       if (construct) constructs.push({ at, source });
       at += source.length;
     }
@@ -173,6 +179,12 @@ function repair(parts: Piece[], read: Construct[]): boolean {
     if (part.protected) {
       if (construct?.at === at && construct.source === part.source) {
         found += 1;
+      } else if (part.delimiter) {
+        // A space inside would leave the formatting open, so it goes outside.
+        const [outer, edge, where] = part.opens ? [parts[i - 1], /\s$/, i] as const : [parts[i + 1], /^\s/, i + 1] as const;
+        if (!outer || outer.delimiter || edge.test(outer.source)) return false;
+        space(where);
+        return true;
       } else if (construct?.at === at && construct.source.length > part.source.length) {
         if (isMark(parts[i + 1])) escape(parts[i + 1]!);
         else space(i + 1);
