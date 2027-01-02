@@ -9,5 +9,8 @@ export const timeOf = (run: () => unknown): number => Math.min(...[1, 2, 3].map(
   return (user + system) / 1000;
 }));
 
-/** How many milliseconds a test may take that asks Quarto to read so many documents: twice what it needs, also beside another run. */
-export const limitFor = (documents: number): number => Math.max(120_000, documents * 150);
+/**
+ * How many milliseconds a test may take that asks Quarto to read so many documents. It only ends a test that hangs: on Windows,
+ * 200 documents took over two minutes beside Rust compiling from scratch.
+ */
+export const limitFor = (documents: number): number => Math.max(360_000, documents * 150);
