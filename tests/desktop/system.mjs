@@ -8,7 +8,6 @@ import { ENGINE, callFrom, control, remove, until } from './driver.mjs';
 
 const onMac = process.platform === 'darwin';
 const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'qve-system-')));
-const { open, stop, choice } = await control(home, home);
 const cases = [
   { name: 'פרק א.qmd', content: 'שלום עולם\r\n', word: 'עולם', typed: ' טוב' },
   { name: 'فصل١.qmd', content: 'مرحبا بكم\n', word: 'بكم', typed: ' جميعا' },
@@ -18,7 +17,11 @@ const files = cases.map(({ path }) => path);
 
 async function inApp(opened, run, variables) {
   for (const { path, content } of cases) writeFileSync(path, content);
-  const app = await open(opened, variables);
+  const { open, stop, choice } = await control(home, home, variables);
+  const app = await open(opened).catch(async (error) => {
+    await stop();
+    throw error;
+  });
   const { request, type } = app;
   const js = (script, ...args) => request('POST', '/execute/sync', { script, args });
   const text = (selector) => js('return document.querySelector(arguments[0]).textContent', selector);
@@ -45,9 +48,10 @@ async function inApp(opened, run, variables) {
     setTimeout(() => button.click(), 100)`, label);
   const answered = () => until('the answer', () => js('return document.querySelector("dialog") === null'));
   try {
-    await run({ ...app, js, text, handles, go, find, shows, paragraph, edit, asks, answer, answered });
+    await run({ ...app, choice, js, text, handles, go, find, shows, paragraph, edit, asks, answer, answered });
   } finally {
     await app.end().catch((error) => console.warn(`ending the app: ${error.message}`));
+    await stop();
   }
 }
 
@@ -92,7 +96,7 @@ const parts = {
     });
   },
   async menu() {
-    await inApp([], async ({ js, text, handles, go, shows, paragraph, edit, shortcut, openFiles, choose }) => {
+    await inApp([], async ({ js, text, handles, go, shows, paragraph, edit, shortcut, openFiles, choose, choice }) => {
       await until('the window', async () => (await handles()).length === 1 && js('return document.querySelector("#open") !== null'));
       const untouched = join(home, 'אחר آخر.qmd');
       writeFileSync(untouched, 'x');
@@ -148,11 +152,8 @@ const parts = {
         assert.equal(await paragraph(), one.edited.trim());
       }
     });
-    // The Linux driver can't pass on variables, so there it isn't seen that the attempts work.
-    if (process.platform !== 'linux') {
-      for (const attempt of attempts) {
-        await inApp([], async ({ js }) => assert.equal(await survives(js, attempt), false, `${attempt} does nothing here`), { QVE_TEST_MAY_NAVIGATE: '1' });
-      }
+    for (const attempt of attempts) {
+      await inApp([], async ({ js }) => assert.equal(await survives(js, attempt), false, `${attempt} does nothing here`), { QVE_TEST_MAY_NAVIGATE: '1' });
     }
   },
 };
@@ -168,6 +169,5 @@ try {
   for (const name of chosen.length ? chosen : Object.keys(parts)) await parts[name]();
   console.log(`desktop system test passed on ${ENGINE}`);
 } finally {
-  await stop();
   remove(home);
 }

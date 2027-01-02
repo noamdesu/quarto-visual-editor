@@ -87,9 +87,9 @@ async function controlMac(home, env, port) {
   return {
     data,
     stop: async () => {},
-    open: async (files, more = {}) => {
+    open: async (files) => {
       // Paths on the app's command line start in `home`.
-      const app = spawn(APP, files, { cwd: home, env: { ...env, ...variables, ...more, TAURI_WEBDRIVER_PORT: `${port}` }, stdio: ['pipe', 'inherit', 'inherit'] });
+      const app = spawn(APP, files, { cwd: home, env: { ...env, ...variables, TAURI_WEBDRIVER_PORT: `${port}` }, stdio: ['pipe', 'inherit', 'inherit'] });
       const request = await session(port, {}, app);
       const act = (action) => new Promise((done) => app.stdin.write(`${JSON.stringify(action)}\n`, done));
       const press = async (key, held = 0) => {
@@ -148,13 +148,13 @@ async function controlWindows(home, env, port) {
   return {
     data,
     stop: () => stop(driver),
-    open: async (files, more = {}) => {
+    open: async (files) => {
       const debugging = await freePort();
       const argument = `--remote-debugging-port=${debugging}`;
       const app = spawn(APP, files, {
         cwd: home,
         env: {
-          ...env, ...variables, ...more,
+          ...env, ...variables,
           // The second is WebView2's own, which an ordinary build has to refuse. Run as administrator, every build does.
           QVE_TEST_BROWSER_ARGUMENTS: argument,
           WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: argument,
@@ -217,8 +217,7 @@ async function controlLinux(home, env, port) {
 }
 
 /**
- * Starts whatever controls the app on this system. `open` then starts the app with files on its command line, and on macOS and
- * Windows with more variables, and gives:
+ * Starts whatever controls the app on this system. `open` then starts the app with files on its command line, and gives:
  * - `request`: a WebDriver request, its path starting after the session
  * - `type` and `shortcut`: real keys, the second with Ctrl or Cmd
  * - `windows` and `close`: the system's windows, and the close button of one
@@ -228,11 +227,14 @@ async function controlLinux(home, env, port) {
  * - `running`: whether the app still is
  * - `end`: closes the app, if it is still there
  *
+ * `more` is what else the app finds in its environment. Linux's driver can't start another app after one that ended by
+ * itself, so each of those needs a `control` of its own.
+ *
  * The app reads the answers to its file dialogs from the file `choice`, and keeps its records in the folder `data`.
  */
-export async function control(home, tools) {
+export async function control(home, tools, more = {}) {
   const start = { darwin: controlMac, win32: controlWindows, linux: controlLinux }[system];
-  return { ...await start(home, environment(home, tools), await freePort()), choice: choiceIn(home) };
+  return { ...await start(home, { ...environment(home, tools), ...more }, await freePort()), choice: choiceIn(home) };
 }
 
 /** `app` is the process, where the driver didn't start it. */
