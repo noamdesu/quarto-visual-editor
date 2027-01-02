@@ -10,7 +10,7 @@ import type { QmdDocument } from './document';
 import { prefixed } from './inside';
 import { FENCE_FIRST, FENCE_LAST, lineCount, mend, SEAM } from './seams';
 import { isBlank, isHardBreak, isLineEnd, isRun, paragraphSource, type Piece } from './escape';
-import { pieces, readInline, undirected, type Mark, type MarkName, type Part } from './inline';
+import { pieces, readInline, startsWithWord, undirected, type Mark, type MarkName, type Part } from './inline';
 import type { Visual } from './visual';
 
 /** Stands between two paragraphs where parts are compared. No part can contain it. */
@@ -331,6 +331,43 @@ function pairUp(parts: readonly Part[], partners: Map<Part, Part>): void {
 
 type Wrap = (text: string, direction: Direction | null, original?: Paragraph) => string;
 
+/** With more moves than this in one place, what is left counts as typed. */
+const MOVES = 20;
+
+/**
+ * Adds to `kept` what has moved past something else that was kept. A dash alone may as well have been typed, so a paragraph
+ * counts as moved only where a word and what stands beside it are both found again. For the same reason, a mark that was
+ * found alone in a paragraph that kept its words from another one is given up.
+ */
+function keepMoved(before: readonly Part[], after: readonly Part[], kept: number[]): void {
+  const isText = (part: Part) => part.text !== BREAK && part.text !== SEAM;
+  const paragraphOf = (parts: readonly Part[]) => parts.map(((at) => (part: Part) => (part.text === BREAK ? at++ : at))(0));
+  const [from, to] = [paragraphOf(before), paragraphOf(after)];
+  const isWord = (i: number) => !after[i]!.protected && startsWithWord(after[i]!.text);
+  const words = new Set(kept.flatMap((index, i) => (index !== -1 && isWord(i) ? [`${from[index]} ${to[i]}`, `${to[i]}`] : [])));
+  const alone = kept.flatMap((index, i) => (index !== -1 && isText(after[i]!) && !after[i]!.protected && !isWord(i)
+    && words.has(`${to[i]}`) && !words.has(`${from[index]} ${to[i]}`)
+    && ![-1, 1].some((step) => kept[i + step] === index + step) ? [i] : []));
+  for (const i of alone) kept[i] = -1;
+  const used = new Set(kept);
+  for (let moves = 0; moves < MOVES; moves += 1) {
+    const old = before.flatMap((part, i) => (!used.has(i) && isText(part) ? [i] : []));
+    const now = after.flatMap((part, i) => (kept[i] === -1 && isText(part) ? [i] : []));
+    if (!old.length || !now.length) return;
+    const found = new Map(align(old.map((i) => keyOf(before[i]!)), now.map((i) => keyOf(after[i]!)))
+      .flatMap((index, i) => (index === -1 ? [] : [[now[i]!, old[index]!] as const])));
+    const pair = (i: number) => `${from[found.get(i)!]} ${to[i]}`;
+    const moved = new Set([...found].filter(([i, index]) => isWord(i)
+      && [-1, 1].some((step) => found.get(i + step) === index + step)).map(([i]) => pair(i)));
+    if (!moved.size) return;
+    for (const [i, index] of found) {
+      if (!moved.has(pair(i))) continue;
+      kept[i] = index;
+      used.add(index);
+    }
+  }
+}
+
 /** `gaps` holds what stood between the original paragraphs. */
 function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string, wrap: Wrap, visual: Visual): string {
   const breakPart: Part = { text: BREAK, source: '', protected: false };
@@ -352,6 +389,7 @@ function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string,
   });
   const before = flatten(lists);
   const kept = align(before.map(keyOf), after.map(keyOf));
+  keepMoved(before, after, kept);
   // A bidi control inside a construct that changed is still in the file, and stays there.
   const matched = new Set(kept);
   const loose = before.flatMap((part, i) => (matched.has(i) ? [] : part.source.match(BIDI_CONTROLS) ?? []));

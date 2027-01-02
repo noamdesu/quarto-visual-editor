@@ -3,6 +3,7 @@ import { Fragment, Slice } from '@tiptap/pm/model';
 import { describe, expect, test } from 'vitest';
 import { parse, serialize } from '../../src/editor/document';
 import { pieces, startsWithWord } from '../../src/editor/inline';
+import { opened } from '../harness/direct';
 import { edited, type Hands } from '../harness/edit';
 
 const fixture = (name: string) => readFileSync(`fixtures/corpus/${name}.qmd`, 'utf8');
@@ -216,4 +217,35 @@ describe('typed text keeps its meaning', () => {
     ['a dash before a citation', 'אמר @smith2020 כאן\n', ({ type }: Hands) => type('אמר', 'قال -'), 'قال \\- @smith2020 כאן\n'],
     ['two citations brought together', 'א [@a] ו [@b]\n', ({ type }: Hands) => type(' ו ', ''), 'א [@a] [@b]\n'],
   ])('a construct survives its new neighbour: %s', (_, before, edit, after) => expect(edited(before, edit)).toBe(after));
+});
+
+describe('a paragraph that is moved and then edited keeps its punctuation', () => {
+  test.each([
+    ['אחת -- סוף... "כאן" א\n\nשתיים 1--5 \'שם\' ב\n', 'אחת', 'א', 'ב', 'שתיים 1--5 \'שם\' x\n\nאחת -- סוף... "כאן" x\n'],
+    ['واحد -- نهاية... "هنا" أ\n\nاثنان 1--5 \'هناك\' ب\n', 'واحد', 'أ', 'ب', 'اثنان 1--5 \'هناك\' x\n\nواحد -- نهاية... "هنا" x\n'],
+  ])('%j', (before, first, one, two, after) => {
+    expect(edited(before, ({ move, type }) => { move(first); type(` ${one}`, ' x'); type(` ${two}`, ' x'); })).toBe(after);
+  });
+
+  test.each([['אחת', 'שתיים'], ['واحد', 'اثنان']])('and a dash typed in the other paragraph does not take its place: %s', (one, two) => {
+    expect(edited(`${one} -- a b\n\n${two} c 1--5 d\n`, ({ move, type }) => { move(one); type(' c', '#--#'); type(' b', ' x'); }))
+      .toBe(`${two}#-\\-# 1--5 d\n\n${one} -- a x\n`);
+  });
+
+  test.each([['אחת', 'שתיים'], ['واحد', 'اثنان']])('a direction that is set and taken away changes nothing in it: %s', (one, two) => {
+    const hands = opened(`${one}\\\nx -- y...\n\n${two}  \nz 1--5\n`);
+    const { state } = hands;
+    const first = state.doc.child(0);
+    hands.apply(state.tr.delete(0, first.nodeSize).insert(state.doc.content.size - first.nodeSize, first));
+    hands.select(two).type(`${two}::: `).select('y').type('w');
+    const before = hands.saved();
+    expect(before).toContain('x -- w...');
+    expect(before).toContain('z 1--5');
+    hands.select('z 1', 'z 1--').set('ltr').set('auto');
+    expect(hands.saved()).toBe(before);
+  });
+});
+
+test.each(['אחת', 'واحد'])('a dash typed elsewhere than the one deleted is still two hyphens: %s', (word) => {
+  expect(edited(`${word} -- b c d\n`, ({ type }) => { type(' -- ', ' '); type('c d', 'c -- d'); })).toBe(`${word} b c -\\- d\n`);
 });
