@@ -97,7 +97,11 @@ fn r_packages_in_a_library_set_by_renviron_are_found() {
     std::fs::write(home.path().join(".Renviron"), renviron).unwrap();
     std::fs::write(home.path().join(".Rprofile"), "cat('welcome\\n')\n").unwrap();
 
-    let mut server = Command::new(env!("CARGO_BIN_EXE_qve-mcp"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_qve-mcp"));
+    // Git sets this for its hooks on Windows, to a value with which R there can't read a Hebrew path.
+    #[cfg(windows)]
+    command.env_remove("LC_CTYPE");
+    let mut server = command
         .arg("--settings")
         .arg(home.path().join("settings.json"))
         .arg("--fonts")
