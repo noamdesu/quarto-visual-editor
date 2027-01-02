@@ -118,6 +118,7 @@ Every individual cite inside a multi-cite chip is wrapped in its own `<bdi dir="
 Per Spec Section 4, Linux Tauri runs on **WebKitGTK**, where bidi caret behavior can differ from Chromium:
 - **Atomic NodeView (`atom: true`, `selectable: true`):** Treat the citation chip as a single inline atom so arrowing into it selects the whole chip rather than trapping the caret inside a dead bidi boundary.
 - **Visual vs. logical arrow movement:** Left/Right arrow keys move **visually** across the line (standard UBA/WebKit behavior). Pressing `Enter` while a chip is selected opens the Locator Inline Editor; pressing `Backspace` removes the chip in one undoable transaction.
+  - **Not met on Windows yet (seen 2027-01-02):** WebView2, like all Chromium, moves through an opposite-direction word in reading order. CORE-10.AC4 needs the editor to move the caret itself there. The real-window test states what each engine does.
 - **Hebrew/Arabic IME & Nikud composition (`CORE-10.AC9–AC15`):** Never mutate DOM attributes (`dir`, `data-script`) mid-`compositionstart`..`compositionend`. Defer direction recomputation until `compositionend` or next transaction after composition.
 - **Zero-width boundary guard:** Do not insert persistent U+200F/U+200E characters into the `.qmd` file (Hard Constraint 2: byte-identical round trip). All isolation lives purely in the editor DOM and Typst render filter.
 
