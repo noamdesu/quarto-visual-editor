@@ -11,7 +11,8 @@ export default defineConfig({
     // One group after the other: the programs that the second one starts would hold up the tests of the first that measure time.
     projects: [
       { test: { name: 'alone', include: ['tests/unit/**/*.test.ts'], exclude: QUARTO, sequence: { groupOrder: 0 } } },
-      { test: { name: 'quarto', include: QUARTO, sequence: { groupOrder: 1 } } },
+      // Starting Quarto can take longer than the usual 5 seconds while Rust compiles beside it.
+      { test: { name: 'quarto', include: QUARTO, testTimeout: 120_000, sequence: { groupOrder: 1 } } },
     ],
   },
 });
