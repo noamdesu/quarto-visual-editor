@@ -4,7 +4,7 @@
 // - macOS has no driver. A plugin in the app answers the same requests, and the app gives itself the keys
 //   as the system would (src-tauri/src/desktop_test.rs), because the plugin's move no caret.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { delimiter, join, resolve } from 'node:path';
 import { programs } from '../../tools/toolchain.mjs';
@@ -21,6 +21,14 @@ export async function until(what, check, timeout = 15_000) {
     if (value) return value;
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await new Promise((r) => setTimeout(r, 20));
+  }
+}
+/** Windows keeps files open for a moment after their program ends. What is left behind is no reason to fail, or to hide one. */
+export function remove(folder) {
+  try {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  } catch (error) {
+    console.warn(`left behind: ${error.message}`);
   }
 }
 const freePort = () => new Promise((done) => {

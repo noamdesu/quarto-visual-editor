@@ -10,7 +10,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { programs } from '../../tools/toolchain.mjs';
-import { ENGINE, KEYS, control, until } from './driver.mjs';
+import { ENGINE, KEYS, control, remove, until } from './driver.mjs';
 
 const found = programs('quarto', 'pandoc', 'typst');
 // As the system itself names it: macOS has a link on the way there, and Windows may shorten it.
@@ -37,7 +37,16 @@ async function inApp(run, files = []) {
   const report = (text) => until(text, () => js('return document.querySelector("#report").innerText.includes(arguments[0])', text));
   const submit = (path) => js('document.querySelector("#quarto-path").value = arguments[0]; document.querySelector("form").requestSubmit()', path);
   const text = (selector) => js('return document.querySelector(arguments[0]).textContent', selector);
-  try { await run({ ...app, js, report, submit, text }); } finally { await app.end(); }
+  try {
+    await run({ ...app, js, report, submit, text });
+  } catch (error) {
+    // GitHub's windows can't be looked at.
+    const page = await js('return document.body.innerText.slice(0, 2000)').catch((reason) => `can't be read: ${reason.message}`);
+    console.error(`The window when the test failed:\n${page}\n`);
+    throw error;
+  } finally {
+    await app.end();
+  }
 }
 
 try {
@@ -432,6 +441,5 @@ try {
   console.log(`desktop smoke test passed on ${ENGINE}`);
 } finally {
   await stop();
-  // Windows keeps files open for a moment after their program ends.
-  rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  remove(home);
 }

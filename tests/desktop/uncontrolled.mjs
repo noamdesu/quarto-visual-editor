@@ -1,10 +1,10 @@
 // Checks that an app built without the feature `desktop-test`, as every release is, can't be controlled:
 // everything that smoke.mjs controls it with is there, and has to fail. Run it on such a build.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { control } from './driver.mjs';
+import { control, remove } from './driver.mjs';
 
 const home = mkdtempSync(join(tmpdir(), 'qve-uncontrolled-'));
 mkdirSync(join(home, 'app'));
@@ -18,5 +18,5 @@ try {
   console.log(`an ordinary build refuses control: ${app.message}`);
 } finally {
   await stop();
-  rmSync(home, { recursive: true, force: true, maxRetries: 10 });
+  remove(home);
 }
