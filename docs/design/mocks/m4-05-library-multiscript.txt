@@ -1,0 +1,16 @@
+Edit the reference screenshot. Preserve the toolbar, preserve the left drawer with its right-aligned Hebrew and Arabic records, and preserve the English paragraph.
+Replace the entire Hebrew paragraph in the lower part of the document with two clean, right-aligned Hebrew serif lines.
+
+The first line is the Hebrew sentence written below. This sentence is written in logical right-to-left reading order:
+נחקרו (Cohen 2021, 14), יפו
+Render that sentence correctly as right-to-left Hebrew. The resulting picture of the first line, scanning from the left side of the image to the right side, is:
+1. the Hebrew word יפו on the far left of the line
+2. a single comma
+3. a pale slate-blue rounded citation chip containing "(Cohen 2021, 14)"
+4. the Hebrew word נחקרו on the far right of the line
+The comma is directly against the outside of the chip, touching its left side. There is a plain space on the right side of the chip. Nothing else is on this line.
+
+The second line is the right-aligned Hebrew phrase:
+במאה התשע עשרה
+
+Both Hebrew lines use regular-weight serif type of the same size as the English paragraph. The Hebrew paragraph contains no English letters outside the citation chip.

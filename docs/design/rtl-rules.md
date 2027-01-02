@@ -1,4 +1,4 @@
-# RTL Rules — Quarto Visual Editor: direction, mirroring, bidirectional isolation, and PDF parity for Hebrew, Arabic, and English.
+# RTL Rules — Quarto Visual Editor: direction, bidirectional isolation, and PDF parity for Hebrew, Arabic, and English.
 
 Related files: `component-specs.md`, `typography.md`, `wireframes.md`, and `handoff.md`.
 
@@ -22,17 +22,20 @@ Claude Code must **never** use physical `left`/`right` properties for layout, sp
 
 ---
 
-## 2. What Mirrors in RTL vs. What Never Mirrors
+## 2. The App Never Mirrors, the Document Does
 
-### Always Mirrors (when UI is RTL: `<html dir="rtl">`)
-- **App layout:** File Browser moves to the **right** (`inline-start`); Inspector (Bibliography / Styles / Outline) moves to the **left** (`inline-end`).
-- **Title bar & toolbar flow:** Sidebar toggle, document title, formatting cluster, and Preview/PDF button flow right-to-left.
-- **Directional UI icons:** Back/forward arrows, list bullet/indent icons, sidebar collapse chevrons, alignment icons (Start-align = flush right), and disclosure triangles mirror via `transform: scaleX(-1)` on `[dir="rtl"] .icon-directional`.
-- **Trust banner (CORE-11.AC6):** Shield icon sits at inline-start (right); **Run code** and **Don't run** buttons sit at inline-end (left) with primary action first in reading order.
-- **Styles pane (FMT-21.AC6):** Panel mirrors; alignment labels stay logical (**Start / Center / End / Justified**); first-line indent indents from the right edge in RTL paragraphs.
-- **Picker & Locator Popover anchoring:** Anchor their **inline-start (right) edge** to the visual caret in RTL paragraphs (CIT-01.AC7).
+The app's own interface is in English and always runs left to right, whatever the document's language (decided by Noam, 2027-01-02). Only the document's content follows its own direction. CORE-11.AC6 and FMT-21.AC6 also speak of a mirrored interface. That part waits until the interface exists in Hebrew or Arabic.
 
-### Never Mirrors (Always LTR)
+### Follows the direction of the text
+- **Quotes:** the line stands on the side where the text starts: on the right in Hebrew and Arabic.
+- **Lists:** markers and nesting are on the right in a right-to-left list.
+- **Tables:** the first column of a table in a right-to-left document is on the right.
+- **First-line indents:** start from the right edge in a right-to-left paragraph. Alignment is always named **Start / Center / End / Justified**.
+- **Picker and other popovers:** their right edge lines up with the caret in a right-to-left paragraph (CIT-01.AC7).
+- **Names in the interface:** a Hebrew or Arabic record, title or file name is isolated and runs in its own direction.
+
+### Always left to right
+- **The app itself:** the drawer is on the left, the Inspector on the right, and the toolbar starts at the left. Icons don't flip.
 - **Code cells & inline code:** R, Python, YAML, and Typst code blocks are always `dir="ltr"` and `text-align: left`, even inside an RTL document.
 - **Numbers, page ranges & years:** `1978`, `p. 45`, `pp. 33–35`, `1.5×`, `12 pt` remain LTR.
 - **Citation keys & filenames:** Raw citekeys (never shown in picker, only in source mode) and file extensions (`.qmd`, `.bib`) are wrapped in `<bdi>` so `פרק.qmd` renders cleanly without `.qmd` jumping to the wrong side (CORE-11.AC6).
@@ -43,7 +46,7 @@ Claude Code must **never** use physical `left`/`right` properties for layout, sp
 
 ## 3. Document Direction vs. Paragraph Direction
 
-UI chrome direction (`<html dir="rtl" | "ltr">`) is **independent** of document prose direction, and document prose direction is **per-paragraph** (`CORE-10` + `/workspace/quarto-editor/verification/rtl-citeproc/FINDINGS.md`):
+The interface stays `<html dir="ltr">`. Document prose direction is **per-paragraph** (`CORE-10` + `/workspace/quarto-editor/verification/rtl-citeproc/FINDINGS.md`):
 
 1. **Explicit `dir` attribute wins:** If a fenced div or heading carries explicit `{dir="rtl"}` or `{dir="ltr"}` in `.qmd`, the Tiptap block node sets `dir="rtl"` or `dir="ltr"` explicitly.
 2. **Otherwise, First-Strong Character Detection:** Each paragraph/heading resolves its direction from its **first strong Unicode directional character** (Hebrew `U+0590–05FF` or Arabic `U+0600–06FF` → `rtl`; Latin → `ltr`), **skipping inline citation nodes, inline code, and math** so a Hebrew sentence starting with an English narrative citation (`@said1978 טוען כי...`) stays **RTL**!

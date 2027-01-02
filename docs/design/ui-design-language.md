@@ -160,7 +160,7 @@ Extends `docs/design/design-tokens.md` (v1.0.0) with verified WCAG 2.2 AA fixes.
 | `--color-focus-ring` | `#3B5B8A` | `#7EA6DE` | `2px solid`, `2px offset` (**6.54:1** / **6.90:1**) |
 
 ### 4.4 Iconography
-- **Library:** **Lucide Icons** (`lucide-react`, ISC License, `24×24` viewBox).
+- **Library:** **Lucide Icons** (the plain `lucide` SVGs, ISC License; the app doesn't use React, `24×24` viewBox).
 - **Stroke & sizing:** `1.75px` stroke weight at `16px` (inline controls, popovers, status bar), `18px` (toolbar), `20px` (drawer tabs). Never mix filled and outline icons in the same toolbar group.
 - **Accessible targets:** Minimum `32×32px` hit target for desktop toolbar buttons, with tooltips showing label + platform-aware shortcut.
 
@@ -191,23 +191,24 @@ All shortcuts bind to physical keys so they work identically on English, Hebrew,
 | Bold / Italic / Strikeout | `Ctrl/Cmd+B` / `I` / `Shift+X` | `KeyB`, `KeyI`, `KeyX` | Standard formatting |
 | Insert / Edit Link | `Ctrl/Cmd+K` | `KeyK` | Opens inline link popover beside selection (no modal) |
 | Insert Citation | `Ctrl/Cmd+Shift+F8` (also `[[`, `\\`, `[@`) | `F8` | Non-modal inline citation popover |
-| Toggle Source View | `Ctrl/Cmd+Shift+F4` | `F4` | Document-wide or active-block `Show source` / `Hide source` |
+| Toggle Source View | `Ctrl/Cmd+Shift+F4` | `F4` | The whole document's source (CORE-04, M3). A single block has its own `Show source` button, from M1b |
 | Command Palette *(later milestone)* | **`Ctrl/Cmd+Shift+P`** | `KeyP` | **Chosen because `Ctrl/Cmd+K` is now reserved for Links.** Does not clash with `F8` (Citations), `F4` (Source view), or standard OS/app menu shortcuts (`Ctrl/Cmd+P` is Print, Page Setup lives in the Inspector, and Tauri has no browser Private Window). Familiar to researchers using VS Code, Positron, and Obsidian. |
 
 #### Markdown Never Appears on Screen (Except `Show source`)
 - Writers never see raw Markdown syntax (`#`, `**`, `---`, backtick fences, pipe tables, or YAML frontmatter) in normal editing.
-- **Document Settings Card (M1b):** Rendered at the top of the canvas with read-only `Title`, `Language` (`Hebrew / Arabic / English`), `Direction` (`Auto / Right-to-left / Left-to-right`), and a quiet `Show source` button. No raw YAML visible.
-- **Locked Blocks (M1b):** Tables, callouts, images with captions, equations, and code cells render formatted with a quiet lock indicator (e.g., `Table: can't be edited here yet`) and a `Show source` button. Clicking `Show source` expands the block's raw text **in place** in a `dir="ltr"` monospace box with a `Hide source` button.
+- **Document Settings Card (M1b):** Rendered at the top of the canvas with read-only `Title`, `Language`, `Direction` (`Auto / Right-to-left / Left-to-right`), and a quiet `Show source` button. No raw YAML visible. `Language` offers Hebrew, Arabic and English. It says `Not set` when the document sets none, and names any other language that is set, such as French, without changing it.
+- **Locked Blocks (M1b):** Tables, callouts, images with captions, equations, and code cells render formatted, each with a label that says what it is (e.g., `Table: can't be edited here yet`) and a `Show source` button. A padlock alone is not enough. Clicking `Show source` expands the block's raw text **in place** in a `dir="ltr"` monospace box, where it can be edited, with a `Hide source` button.
 - **Unreadable Blocks (M1b):** Any block the editor cannot parse shows one calm, neutral (non-red, non-error) card: `This part can't be shown` with a `Show source` button.
 
 #### R Code Trust & Execution (M2b)
+- M1b doesn't run code, so it has no pill at all.
 - The toolbar status pill (`Not yet trusted` in amber, or `R on` in green) appears **only when the document contains executable code**. Documents with no code show no R pill.
 - **One switch per document** turns R execution on or off. There is **no per-cell `Silence` switch**.
 - **First-open Trust Banner:** Shown inline directly beneath the toolbar (never a modal dialog). Copy: `This document contains R code. Run it?` with primary button **`Run code`**, secondary button **`Don't run`**, and quiet `Details` link.
 
 #### Drawers, Slash Menu, and Deferred Features
 - **Left Drawer (always on the left):** Exactly two tabs — **`Outline`** (arrives soon after M1b, alongside word count) and **`Library`** (M4; multi-script searchable CSL-JSON bibliography with RIS/BibTeX/DOI import and completeness status; citekeys stay hidden). **No `Files` tab.**
-- **Right Inspector (always on the right, `296px`):** Four tabs — **`Text`** (font, size, line spacing, **alignment**, spacing, paragraph direction), **`Styles`** (named styles + update to match), **`Page Setup`** (paper size, orientation, logical `Inside (Binding)` / `Outside` margins, page numbers, CSL style, Typst PDF export), and **`Cited`** (references cited in the active document).
+- **Right Inspector (always on the right, `296px`):** Four tabs — **`Text`** (font, size, line spacing, **alignment** as Start / Center / End / Justified, spacing, paragraph direction), **`Styles`** (named styles + update to match), **`Page Setup`** (paper size, orientation, logical `Inside (Binding)` / `Outside` margins, page numbers), and **`Cited`** (references cited in the active document, and the citation style). The PDF command belongs to the toolbar and the menu, not to an Inspector tab.
 - **Slash Menu (`/`, M5):** Compact non-modal menu at the start of an empty paragraph for inserting headings, quotes, callouts, tables, footnotes, citations, and R code blocks. Replaces the legacy Block Palette.
 - **Removed / Deferred:** **Comments are removed.** **Focus Mode**, the **Floating Selection Bar**, and the **Command Palette (`Ctrl/Cmd+Shift+P`)** are deferred to a **later** milestone.
 
@@ -216,9 +217,9 @@ Follows **ADR-0001** and `docs/design/rtl-rules.md`:
 - **Chip format:** Citations always render as **`(Said 1978, 45)`** with **both parentheses inside the chip**, sitting **inline inside the sentence** (never on a line of its own). In Hebrew and Arabic prose, trailing punctuation (period, comma, semicolon) stands directly to the **LEFT** of the chip, with **no punctuation before it**.
 - **Triggers:** Primary: `[[` or `\\` (zero-Shift on English, Hebrew, and Arabic keyboards). Secondary: `[@`, `Ctrl/Cmd+Shift+F8`, and the toolbar `Cite` button.
 - **Phase 1 — Search-as-you-type:** Non-modal popover (`--z-picker: 60`, width `380px`, max-height `320px`) anchored `6px` below the caret. In LTR paragraphs, align the popover's **left edge** to the caret; in RTL paragraphs, align the popover's **right edge** to the caret. Pressing `Esc` dismisses and restores the literal typed characters.
-- **Phase 2 — Inline Locator Entry (On the Document Line):**
+- **Phase 2 — Inline Locator Entry (On the Document Line):** In M2a a bare number becomes a page (`45` is saved as `p. 45`), and anything else is kept as typed. The rest of CIT-03 comes in M2b.
   - After selecting a source with `Enter` or `Tab`, **the writer keeps typing on the document line inside the chip being made** (e.g., `(Said 1978, 45|)`). **Focus never moves to an input field inside the popover.**
-  - Directly beneath the active chip, a compact read-only preview popover shows the live formatted output (`Preview: (Said 1978, 45)`) and quiet keyboard hints (`Enter to insert · ; to add source`).
+  - Directly beneath the active chip, a compact read-only preview popover shows the live formatted output (`Preview: (Said 1978, 45)`) and a quiet keyboard hint (`Enter to insert`). `; to add source` joins it in M6, with CIT-05.
   - Pressing `Enter` commits the chip and leaves the caret immediately after it in the paragraph's active direction.
 - **Invalid / Unresolved Citations:** A citation whose source is missing from the library renders as **`(khalidi1997?)`** in `--color-chip-invalid-*` (because the editor does not know its author or year). Clicking it opens a compact popover: `Reference not found in library`, with `Link or Add Reference` and `Remove citation`.
 

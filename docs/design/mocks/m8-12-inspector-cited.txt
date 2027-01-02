@@ -1,0 +1,12 @@
+A desktop writing app with a continuous document area and an Inspector panel on the right. Exactly ONE thin horizontal toolbar across the top, warm light grey, with small compact controls all on the same single line, starting at the far left: a sidebar icon, a dropdown labeled "Normal text", then compact formatting buttons B (bold), I (italic), a letter S with a line through its middle (strikethrough), an inline-code icon, a link chain icon; then a bulleted-list icon, a numbered-list icon, a quotation-mark icon; then one small segmented direction selector "Auto | RTL | LTR" with Auto highlighted; then a footnote icon and a "Cite" icon; at the far right of this same single line are a Preview eye icon and an Inspector panel icon. The area directly beneath this toolbar is the main content.
+The document uses moderately sized serif text and contains exactly two short lines, with each citation in the MIDDLE of its own line:
+"Studies of the East (Said 1978, 45) changed history."
+"Urban historians (Hourani 1991, 112) used court records."
+Use a small enough document font that each of these two sentences fits entirely on one horizontal line.
+Each citation is a pale blue rounded inline chip containing both parentheses. The words following each chip continue on the same line to the right of the chip. Nothing is written on any other line of the document.
+
+Right Inspector: tabs at its top, only inside this panel: "Text", "Styles", "Page Setup", "Cited" (active, slate-blue underline). Panel content: label "Citation Style", dropdown "Chicago 17th (Author-Date)"; heading "Cited in this document · 3"; three small serif references:
+"Hourani, Albert. 1991. A History of the Arab Peoples."
+"Khalidi, Rashid. 1997. Palestinian Identity." with an amber warning triangle and amber text "Missing publisher"
+"Said, Edward W. 1978. Orientalism. New York: Pantheon Books."
+Flat crisp vector UI mockup of a calm desktop scholarly writing app, light mode, widescreen, no device frame. English-only interface always laid out left to right. Warm off-white continuous paper canvas, warm light grey panels, muted slate-blue accent, serif document prose, sans-serif interface. The toolbar contains only formatting controls.

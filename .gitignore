@@ -6,3 +6,6 @@ test-results/
 playwright-report/
 .verify/
 .env.local
+.DS_Store
+# Too heavy for GitHub. They stay on Noam's Mac.
+docs/design/mocks/*.jpg

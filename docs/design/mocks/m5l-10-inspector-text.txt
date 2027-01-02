@@ -1,0 +1,4 @@
+Edit the reference screenshot. Keep the layout, the document text, the single-row toolbar, and the right Inspector. Remove the stray small hamburger icon at the upper left of the document area, so that area is plain off-white canvas.
+In the Inspector's "Paragraph direction" row, draw exactly three equal segments with exactly these three labels, left to right: "Auto", "RTL", "LTR". The word Auto appears only once in this row. The Auto segment is highlighted.
+Make the Alignment row show four simple text buttons: "Left" (highlighted), "Center", "Right", "Justify".
+In the toolbar, the group after the link icon is: a bulleted-list icon, a numbered-list icon labeled with 1 and 2, and a double quotation-mark icon. Keep the Inspector Text tab active.
