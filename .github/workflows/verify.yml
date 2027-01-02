@@ -1,4 +1,4 @@
-# Runs the full check on Linux, including the real-desktop test, and on Windows. A Mac runs it before each push.
+# Runs the full check, with the real-desktop test, on Linux and on Windows. A Mac runs it before each push.
 name: Verify
 on:
   # A draft collects several tickets and starts nothing. Marking it ready starts one run for all of them.
@@ -136,6 +136,20 @@ jobs:
             $program.DirectoryName >> $env:GITHUB_PATH
           }
 
+      # It has to match WebView2, whose version changes with the runner, so its signature is checked instead of a hash.
+      - name: Install Edge's driver
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $webview = 'HKLM:/SOFTWARE/WOW6432Node/Microsoft/EdgeUpdate/Clients/{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $version = (Get-ItemProperty $webview).pv
+          $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP/edgedriver"
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile "$folder/driver.zip" -MaximumRetryCount 3 -RetryIntervalSec 5
+          Expand-Archive "$folder/driver.zip" $folder
+          $signature = Get-AuthenticodeSignature "$folder/msedgedriver.exe"
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw 'msedgedriver.exe is not signed by Microsoft' }
+          "EDGE_DRIVER=$folder\msedgedriver.exe" >> $env:GITHUB_ENV
+          "WebView2 and its driver: $version"
+
       - name: Install the R packages
         run: |
           Rscript -e "install.packages(c('knitr', 'rmarkdown'), repos = 'https://cloud.r-project.org')"
@@ -150,21 +164,6 @@ jobs:
       - name: Verify, as before a push
         if: success() || failure()
         run: git hook run pre-push
-
-      - name: Start the app with a Hebrew and an Arabic document
-        if: success() || failure()
-        run: |
-          foreach ($document in @('crlf-he', 'מחקר א\פרק א.qmd'), @('fidelity-ar', 'بحث\فصل١.qmd')) {
-            $fixture, $name = $document
-            $path = "$env:RUNNER_TEMP\$name"
-            New-Item -ItemType Directory (Split-Path $path) | Out-Null
-            Copy-Item fixtures/corpus/$fixture.qmd $path
-            $app = Start-Process target/debug/quarto-visual-editor.exe "`"$path`"" -PassThru -NoNewWindow
-            Start-Sleep 10
-            $app.Refresh()
-            if ($app.HasExited -or $app.MainWindowTitle -ne 'Quarto Visual Editor') { throw "no window for $name" }
-            Stop-Process $app
-          }
 
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always()

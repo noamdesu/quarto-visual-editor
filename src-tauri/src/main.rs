@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(feature = "desktop-test")]
+mod desktop_test;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -220,12 +223,9 @@ fn choose(window: &WebviewWindow, purpose: Purpose) -> Result<Option<String>, St
 }
 
 fn choose_path(window: &WebviewWindow, purpose: Purpose) -> Result<Option<PathBuf>, String> {
-    // The desktop test can't drive the system's dialog, so a debug build reads the choice
-    // from the file this variable names. Release builds don't contain this.
-    #[cfg(debug_assertions)]
-    if let Some(answer) = std::env::var_os("QVE_TEST_CHOICE") {
-        let path = std::fs::read_to_string(answer).map_err(|e| e.to_string())?;
-        return Ok((!path.is_empty()).then(|| path.into()));
+    #[cfg(feature = "desktop-test")]
+    if let Some(choice) = desktop_test::choice() {
+        return choice;
     }
     let dialog = window
         .dialog()
@@ -251,15 +251,55 @@ fn choose_path(window: &WebviewWindow, purpose: Purpose) -> Result<Option<PathBu
         .transpose()
 }
 
+/// Tauri's usual menu, without its Undo and Redo. They know nothing of the document's history, and keep
+/// Cmd+Z from reaching the page, which does.
+#[cfg(target_os = "macos")]
+fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    let menu = tauri::menu::Menu::default(app)?;
+    for item in menu.items()? {
+        if let Some(edit) = item.as_submenu()
+            && edit.text()? == "Edit"
+        {
+            // The two, and the line below them.
+            for _ in 0..3 {
+                edit.remove_at(0)?;
+            }
+        }
+    }
+    Ok(menu)
+}
+
+/// Any program could start the app with these set, and would then control its windows. Tauri reads the
+/// first on Linux, also in release builds, and WebView2 the second on Windows.
+#[cfg(not(feature = "desktop-test"))]
+fn refuse_control() {
+    for name in [
+        "TAURI_WEBVIEW_AUTOMATION",
+        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+    ] {
+        // SAFETY: nothing else has started yet, so no other thread reads the environment.
+        unsafe { std::env::remove_var(name) };
+    }
+}
+
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    #[cfg(not(feature = "desktop-test"))]
+    refuse_control();
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(feature = "desktop-test")]
+    let builder = desktop_test::attach(builder);
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu);
+    builder
         .setup(|app| {
             let paths = app.path();
+            let (data, config) = (paths.app_data_dir()?, paths.app_config_dir()?);
+            #[cfg(feature = "desktop-test")]
+            let (data, config) = desktop_test::folders().unwrap_or((data, config));
             app.manage(Windows::default());
             app.manage(Context {
-                saved_files: Some(paths.app_data_dir()?.join("saved-files.json")),
-                settings_file: paths.app_config_dir()?.join("settings.json"),
+                saved_files: Some(data.join("saved-files.json")),
+                settings_file: config.join("settings.json"),
                 fonts_dir: paths.resource_dir()?.join("resources/fonts"),
             });
             // Every argument is a file. The first opens in the window that is there already.

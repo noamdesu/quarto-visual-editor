@@ -1,93 +1,47 @@
-// Starts the built app on real WebKitGTK through tauri-driver and checks the startup
+// Drives the built app in its real window, on the web engine of the system it runs on. It checks the startup
 // screen, the settings round trip and persistence across a restart, then opens and saves
-// the whole corpus, types into five documents, undoes and redoes the typing,
+// the whole corpus, types into five documents, undoes and redoes the typing, moves the caret across mixed lines,
 // checks the direction of paragraphs and raw lines, creates documents and saves them under new names,
 // changes open files from outside, and opens and closes several windows.
-// Needs WebKitWebDriver, cargo, and the programs in tools/toolchain.mjs.
+// Needs an app built with the feature `desktop-test`, cargo, and the programs in tools/toolchain.mjs.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import { programs } from '../../tools/toolchain.mjs';
+import { ENGINE, KEYS, control, until } from './driver.mjs';
 
-const found = programs('quarto', 'pandoc', 'typst', 'tauriDriver');
-const APP = resolve('target/debug/quarto-visual-editor');
-// Already built where `cargo test` has run.
-execFileSync('cargo', ['build', '--quiet', '--locked', '--package', 'qve-core', '--example', 'close-window']);
-const CLOSE = resolve('target/debug/examples/close-window');
-const PORT = 4444;
-const home = mkdtempSync(join(tmpdir(), 'qve-desktop-'));
+const found = programs('quarto', 'pandoc', 'typst');
+// As the system itself names it: macOS has a link on the way there, and Windows may shorten it.
+const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'qve-desktop-')));
 const tools = join(home, 'כלים أدوات');
-mkdirSync(tools);
 const beside = join(tools, 'beside');
-mkdirSync(beside);
-const quarto = join(tools, 'q2');
-// The real programs, reached through a folder with Hebrew and Arabic in its name.
-symlinkSync(realpathSync(found.quarto), quarto);
-for (const name of ['pandoc', 'typst']) symlinkSync(realpathSync(found[name]), join(beside, name));
+mkdirSync(beside, { recursive: true });
+const onWindows = process.platform === 'win32';
+// The real programs, reached through a folder with Hebrew and Arabic in its name. Windows lets only some users make links.
+const place = (program, folder, name) => {
+  const path = join(folder, onWindows ? `${name}.exe` : name);
+  (onWindows ? copyFileSync : symlinkSync)(realpathSync(program), path);
+  return path;
+};
+const quarto = place(found.quarto, tools, 'q2');
+const pandoc = place(found.pandoc, beside, 'pandoc');
+const typst = place(found.typst, beside, 'typst');
 
 const choice = join(home, 'choice');
-const driver = spawn('xvfb-run', ['-a', realpathSync(found.tauriDriver), '--port', `${PORT}`], {
-  // A private config folder, a PATH with Pandoc and Typst but no Quarto, and X11 only: on a Wayland desktop
-  // the window would otherwise open there instead of on the virtual display.
-  env: {
-    ...process.env, WAYLAND_DISPLAY: '', GDK_BACKEND: 'x11', PATH: `${beside}:/usr/bin:/bin`,
-    XDG_CONFIG_HOME: join(home, 'config'), XDG_DATA_HOME: join(home, 'data'),
-    QVE_TEST_CHOICE: choice,
-  },
-  // Paths on the app's command line start here.
-  cwd: home,
-  // xvfb-run puts the driver's errors on its standard output.
-  stdio: ['ignore', 'inherit', 'inherit'],
-  detached: true,
-});
+const { open, stop } = await control(home, beside);
 
-async function wd(method, path, body) {
-  const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
-    method,
-    headers: { 'content-type': 'application/json' },
-    body: body && JSON.stringify(body),
-  });
-  const { value } = await response.json();
-  if (!response.ok) throw new Error(`${path}: ${value?.message}`);
-  return value;
-}
-async function until(what, check) {
-  const deadline = Date.now() + 15_000;
-  for (;;) {
-    const value = await check().catch(() => undefined);
-    if (value) return value;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((r) => setTimeout(r, 20));
-  }
-}
-async function session(run, args = []) {
-  const { sessionId } = await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: APP, args } } } });
-  const js = (script, ...args) => wd('POST', `/session/${sessionId}/execute/sync`, { script, args });
+async function session(run, files = []) {
+  const app = await open(files);
+  const js = (script, ...args) => app.request('POST', '/execute/sync', { script, args });
   const report = (text) => until(text, () => js('return document.querySelector("#report").innerText.includes(arguments[0])', text));
   const submit = (path) => js('document.querySelector("#quarto-path").value = arguments[0]; document.querySelector("form").requestSubmit()', path);
-  const ctrl = (key, shift = false) => {
-    const keys = ['\ue009', ...(shift ? ['\ue008'] : []), key];
-    return wd('POST', `/session/${sessionId}/actions`, { actions: [{ type: 'key', id: 'keyboard', actions: [
-      ...keys.map((value) => ({ type: 'keyDown', value })), ...keys.toReversed().map((value) => ({ type: 'keyUp', value })),
-    ] }] });
-  };
-  const type = (characters) => wd('POST', `/session/${sessionId}/actions`, { actions: [{ type: 'key', id: 'keyboard',
-    actions: [...characters].flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
   const text = (selector) => js('return document.querySelector(arguments[0]).textContent', selector);
-  const windows = (method, path = '', body) => wd(method, `/session/${sessionId}/window${path}`, body);
-  let ended = false;
-  const end = () => { ended = true; };
-  try { await run({ js, report, submit, ctrl, type, text, windows, end }); } finally {
-    // Closing the last window ended the app, and the session with it.
-    if (!ended) await wd('DELETE', `/session/${sessionId}`);
-  }
+  try { await run({ ...app, js, report, submit, text }); } finally { await app.end(); }
 }
 
 try {
-  await until('tauri-driver', () => wd('GET', '/status'));
   await session(async ({ js, report, submit }) => {
     await report('Quarto not found');
     await report('Bundled Latin, Hebrew and Arabic fonts are present');
@@ -95,8 +49,8 @@ try {
     await report('There is no file at the configured Quarto path');
     await submit(quarto);
     await report(`${quarto}\n`);
-    await report(`${join(beside, 'pandoc')}\n`);
-    await report(`${join(beside, 'typst')}\n`);
+    await report(`${pandoc}\n`);
+    await report(`${typst}\n`);
     assert.equal(await js('return document.querySelectorAll("[data-level=error]").length'), 0);
     assert.equal(await js('return document.querySelector("#report .code:nth-of-type(2)").textContent'), quarto);
     for (const [family, letter] of [['Noto Serif', 'a'], ['Noto Serif Hebrew', 'ש'], ['Noto Naskh Arabic', 'ش']]) {
@@ -113,7 +67,7 @@ try {
     await js('document.querySelector("#clear").click()');
     await report('Quarto not found');
   });
-  await session(async ({ js, ctrl, type, text }) => {
+  await session(async ({ js, shortcut, type, text }) => {
     const save = (path, hash = '') => js(`window.saved = undefined; window.__TAURI_INTERNALS__.invoke("document_save", { path: arguments[0], text: "x", expectedHash: arguments[1] })
       .then(() => { window.saved = "saved" }, (e) => { window.saved = String(e) })`, path, hash).then(() => until('an answer', () => js('return window.saved')));
     await until('the window', () => js('return document.querySelector("#open") !== null'));
@@ -122,13 +76,13 @@ try {
       cpSync('fixtures/corpus', documents, { recursive: true });
       for (const name of readdirSync(documents)) {
         const path = join(documents, name);
-        const before = statSync(path).ino;
+        const before = statSync(path, { bigint: true }).ino;
         writeFileSync(choice, path);
-        await ctrl('o');
+        await shortcut('o');
         await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')).startsWith('Opened'));
-        await ctrl('s');
+        await shortcut('s');
         await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
-        assert.notEqual(statSync(path).ino, before, `${name} was not written`);
+        assert.notEqual(statSync(path, { bigint: true }).ino, before, `${name} was not written`);
         assert.deepEqual(readFileSync(path), readFileSync(join('fixtures/corpus', name)), `${name} changed`);
       }
       assert.equal(readdirSync(documents).length, readdirSync('fixtures/corpus').length, 'a temporary file was left behind');
@@ -143,7 +97,7 @@ try {
       cpSync(join('fixtures/corpus', name), path);
       const original = readFileSync(path, 'utf8');
       writeFileSync(choice, path);
-      await ctrl('o');
+      await shortcut('o');
       await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')).startsWith('Opened'));
       await js(`const p = document.querySelector(arguments[1]); p.closest('.ProseMirror').focus();
         const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
@@ -154,7 +108,7 @@ try {
       await type(typed);
       const savesAs = async (bytes) => {
         await until('the unsaved mark', () => js('return !document.querySelector("#unsaved").hidden'));
-        await ctrl('s');
+        await shortcut('s');
         await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
         assert.equal(await js('return document.querySelector("#unsaved").hidden'), true);
         assert.equal(readFileSync(path, 'utf8'), bytes);
@@ -164,9 +118,39 @@ try {
       // However many steps the typing became, undo leads back to the same bytes, and redo to the edited ones.
       const after = await shown();
       for (const [key, goal, bytes] of [['z', before, original], ['y', after, edited]]) {
-        await until(`Ctrl+${key} to finish`, async () => (await shown()) === goal || void await ctrl(key));
+        await until(`${key} to finish`, async () => (await shown()) === goal || void await shortcut(key));
         await savesAs(bytes);
       }
+    }
+    // Left moves to the next place on the screen, so it goes through a Latin word in a right-to-left line from its end
+    // to its start. What is typed there, and at the far end of the line, lands in the file where the caret was seen.
+    for (const [name, before, after, typed] of [['סמן.qmd', 'שלום ', ' עולם', ' טוב'], ['مؤشر.qmd', 'مرحبا ', ' عالم', ' جديد']]) {
+      const path = join(home, name);
+      const line = `${before}abc${after}`;
+      writeFileSync(path, `${line}\n\n2024 ${line}\n`);
+      writeFileSync(choice, path);
+      await shortcut('o');
+      await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')).startsWith('Opened'));
+      const offset = () => js(`const { anchorNode, anchorOffset } = getSelection(); const range = document.createRange();
+        range.setStart(document.querySelector('p[data-kind=paragraph]'), 0); range.setEnd(anchorNode, anchorOffset); return range.toString().length`);
+      await js(`const p = document.querySelector('p[data-kind=paragraph]'); p.closest('.ProseMirror').focus(); getSelection().collapse(p.firstChild, 0)`);
+      const places = [0];
+      const left = async () => {
+        await type(KEYS.left);
+        places.push(await until('the caret to move', async () => { const now = await offset(); return now !== places.at(-1) && now; }));
+      };
+      const [first, last] = [before.length + 1, before.length + 2];
+      while (places.at(-1) !== first) await left();
+      assert.deepEqual(places.filter((at) => at === first || at === last), [last, first], `the caret's way through the word: ${places}`);
+      await type('x');
+      await until('the letter', async () => (await text('p[data-kind=paragraph]')) === `${before}axbc${after}`);
+      places.push(await offset());
+      while (places.at(-1) !== line.length + 1) await left();
+      await type(typed);
+      await until('the word', async () => (await text('p[data-kind=paragraph]')).endsWith(typed));
+      await shortcut('s');
+      await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
+      assert.equal(readFileSync(path, 'utf8'), `${before}axbc${after}${typed}\n\n2024 ${line}\n`);
     }
     // Direction: every paragraph has its own, a raw line follows its div, and a project's language is the fallback.
     for (const [lang, script, word, height] of [['he', 'he', 'שלום', 1.72], ['ar', 'ar', 'مرحبا', 1.85]]) {
@@ -177,7 +161,7 @@ try {
       const source = `2024 — S ${word}\n\n2024\n\n[@said1978] ${word}.\n\n::: {dir='rtl'}\n[@a] Smith\n\n12\n:::\n\n- S ${word}\n`;
       writeFileSync(path, source);
       writeFileSync(choice, path);
-      await ctrl('o');
+      await shortcut('o');
       await until(`${lang}.qmd to open`, async () => (await text('#document-name')) === `${lang}.qmd` && (await text('#message')).startsWith('Opened'));
       const look = () => js(`return [...document.querySelectorAll('p[data-kind=paragraph]')].map((p) => [getComputedStyle(p).direction, p.dataset.script,
         (parseFloat(getComputedStyle(p).lineHeight) / parseFloat(getComputedStyle(p).fontSize)).toFixed(2)])`);
@@ -197,22 +181,22 @@ try {
         }`, word, block);
       assert.deepEqual([await side(':::', 0), await side('Smith', 0), await side('12', 0), await side('S', 1)], ['left', 'right', 'right', 'left'], `raw lines in ${lang}`);
       await js(`const p = document.querySelector('p[data-kind=paragraph]'); p.closest('.ProseMirror').focus(); getSelection().collapse(p.firstChild, p.firstChild.data.indexOf('S') + 1)`);
-      await type('\ue003');
+      await type(KEYS.backspace);
       await until('the direction to follow the text', async () => (await look())[0].join() === own.join());
-      await ctrl('s');
+      await shortcut('s');
       await until(`${lang}.qmd to save`, async () => (await text('#message')) === 'Saved');
       const typed = source.replace('S ', ' ');
       assert.equal(readFileSync(path, 'utf8'), typed);
       // Set by hand with the real keys, then taken away with the button.
       const [first] = typed.split('\n');
       for (const [act, dir, bytes] of [
-        [() => ctrl('a', true), 'ltr', typed.replace(first, `::: {dir="ltr"}\n${first}\n:::`)], [() => ctrl('d', true), 'rtl', typed.replace(first, `::: {dir="rtl"}\n${first}\n:::`)],
+        [() => shortcut('a', true), 'ltr', typed.replace(first, `::: {dir="ltr"}\n${first}\n:::`)], [() => shortcut('d', true), 'rtl', typed.replace(first, `::: {dir="rtl"}\n${first}\n:::`)],
         [() => js('document.querySelector("[data-direction=auto]").click()'), 'auto', typed],
       ]) {
         await act();
         await until(`the direction ${dir}`, () => js('return document.querySelector(`#direction [data-direction=${arguments[0]}]`).ariaPressed === "true"', dir));
         assert.equal((await look())[0][0], dir === 'auto' ? 'rtl' : dir);
-        await ctrl('s');
+        await shortcut('s');
         await until(`${lang}.qmd to save`, async () => (await text('#message')) === 'Saved');
         assert.equal(readFileSync(path, 'utf8'), bytes);
       }
@@ -224,7 +208,7 @@ try {
       const theirs = `${word}\r\n\r\n${other} [@smith2020] ${word}\r\n`;
       writeFileSync(path, source);
       writeFileSync(choice, path);
-      await ctrl('o');
+      await shortcut('o');
       await until(`${name} to open`, async () => (await text('#document-name')) === name && (await text('#message')).startsWith('Opened'));
       const edit = async () => {
         await js(`const p = document.querySelector('p[data-kind=paragraph]'); p.closest('.ProseMirror').focus(); getSelection().collapse(p.firstChild, arguments[0])`, word.length);
@@ -235,7 +219,7 @@ try {
       const answer = (label) => js('[...document.querySelectorAll("dialog button")].find((button) => button.textContent === arguments[0]).click()', label);
       await edit();
       writeFileSync(path, theirs);
-      await ctrl('s');
+      await shortcut('s');
       await asked('changed outside');
       assert.equal(await js('return getComputedStyle(document.querySelector("dialog"), "::backdrop").backgroundColor'), 'rgba(0, 0, 0, 0.4)');
       await answer('Compare');
@@ -248,43 +232,44 @@ try {
       await answer('Keep mine');
       await asked('changed again');
       assert.equal(readFileSync(path, 'utf8'), `${theirs}${other}`);
-      await type('\ue00c');
+      await type(KEYS.escape);
       await until('the choice to close', () => js('return !document.querySelector("dialog")'));
       assert.equal(await text('.ProseMirror p[data-kind=paragraph]'), word + typed);
-      await ctrl('s');
+      await shortcut('s');
       await asked('changed outside');
       await answer('Keep mine');
       await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
       assert.equal(readFileSync(path, 'utf8'), source.replace(word, word + typed));
       await edit();
       writeFileSync(path, theirs);
-      await ctrl('s');
+      await shortcut('s');
       await asked('changed outside');
       await answer('Load the disk version');
       await until(`${name} to load`, async () => (await text('#message')) === 'Loaded the disk version');
-      await ctrl('s');
+      await shortcut('s');
       await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
       assert.equal(readFileSync(path, 'utf8'), theirs);
       // A deleted file doesn't come back by itself, and what was typed stays.
       await edit();
       rmSync(path);
-      await ctrl('s');
+      await shortcut('s');
       await until('the refusal', async () => (await text('#error')).includes('no longer exists'));
       assert.throws(() => statSync(path));
       writeFileSync(path, theirs.replace(word, word + typed));
-      await ctrl('s');
+      await shortcut('s');
       await until(`${name} to save`, async () => (await text('#message')) === 'Saved');
     }
     // A new document is typed in at once, asks where to go, and never replaces a file without a yes.
-    const record = join(home, 'data', JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).identifier, 'saved-files.json');
-    const recorded = (path) => JSON.parse(readFileSync(record, 'utf8'))[realpathSync(path)];
+    const record = join(home, 'app', 'data', 'saved-files.json');
+    // Rust's canonical paths start with \\?\ on Windows.
+    const recorded = (path) => JSON.parse(readFileSync(record, 'utf8'))[(onWindows ? '\\\\?\\' : '') + realpathSync.native(path)];
     const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
     const click = (selector, i = 0) => js('document.querySelectorAll(arguments[0])[arguments[1]].click()', selector, i);
     for (const [name, word, language, i] of [['פרק א', 'שלום', 'he', 0], ['فصل١', 'مرحبا', 'ar', 1]]) {
       const folder = join(home, `חדש جديد ${language}`);
       mkdirSync(folder);
       const path = join(folder, `${name}.qmd`);
-      await ctrl('n');
+      await shortcut('n');
       await until('the caret in the body', () => js('return document.querySelector("#document-name").textContent === "Untitled" && document.activeElement.matches(".ProseMirror") && getSelection().anchorNode?.parentElement.closest("[data-raw]") === null'));
       await type(word);
       await until('the word', async () => (await text('.ProseMirror p[data-kind=paragraph]')) === word);
@@ -292,7 +277,7 @@ try {
       writeFileSync(path, 'theirs');
       writeFileSync(choice, join(folder, name));
       const answer = async (button) => {
-        await ctrl('s');
+        await shortcut('s');
         await until('the question', () => js('return document.querySelector("dialog[open]") !== null'));
         await click('dialog button', button);
         await until('the answer', () => js('return document.querySelector("dialog") === null'));
@@ -340,13 +325,9 @@ try {
   ];
   for (const { path, content } of cases) writeFileSync(path, content);
   const [hebrew, arabic] = cases;
-  await session(async ({ js, ctrl, type, text, windows, end }) => {
-    const pid = execFileSync('pgrep', ['-nf', APP], { encoding: 'utf8' }).trim();
-    // The virtual display belongs to the driver, so ask the app which it is.
-    const display = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter((line) => /^(DISPLAY|XAUTHORITY)=/.test(line));
-    const closeButton = (index) => execFileSync(CLOSE, [`${index}`], { env: { ...process.env, ...Object.fromEntries(display.map((line) => line.split(/=(.*)/s))) } });
-    const handles = () => windows('GET', '/handles');
-    const go = (handle) => windows('POST', '', { handle });
+  await session(async ({ js, shortcut, type, text, request, windows, close, running }) => {
+    const handles = () => request('GET', '/window/handles');
+    const go = (handle) => request('POST', '/window', { handle });
     const shows = async ({ path }) => (await text('#document-name')) === basename(path) && (await text('#message')) === 'Opened';
     const find = (what, check) => until(what, async () => {
       for (const handle of await handles()) {
@@ -355,10 +336,13 @@ try {
       }
     });
     const asks = () => js('return document.querySelector("dialog[open]") !== null');
-    const answer = async (question, label) => {
+    /** `delay`, in ms, is for an answer that closes the window: the click has to come after the reply to this request. */
+    const answer = async (question, label, delay) => {
       await until(question, async () => (await text('#question')).includes(question));
-      await js('[...document.querySelectorAll("dialog button")].find((button) => button.textContent === arguments[0]).click()', label);
+      await js(`const button = [...document.querySelectorAll("dialog button")].find((button) => button.textContent === arguments[0]);
+        if (arguments[1]) setTimeout(() => button.click(), arguments[1]); else button.click()`, label, delay ?? 0);
     };
+    const leave = (label) => answer('before closing', label, 100);
     const add = async (word, typed) => {
       await js(`const p = document.querySelector('p[data-kind=paragraph]'); p.closest('.ProseMirror').focus();
         getSelection().collapse(p.firstChild, p.firstChild.data.indexOf(arguments[0]) + arguments[0].length)`, word);
@@ -373,12 +357,13 @@ try {
     for (const one of cases) one.window = await find(one.path, () => shows(one));
     assert.equal((await handles()).length, 3);
 
-    // The same file in a second window. Windows are numbered in the order they were made.
+    // The same file in a second window.
     for (const [i, { path, content, word, first, second, window }] of cases.entries()) {
       await go(window);
-      const before = await handles();
+      const [before, nativeBefore] = [await handles(), await windows()];
       await js('document.querySelector("#new-window").click()');
       const another = await until('another window', async () => (await handles()).find((handle) => !before.includes(handle)));
+      const native = await until('its native window', async () => (await windows()).find((one) => !nativeBefore.includes(one)));
       await go(another);
       await until('its page', () => js('return document.querySelector("#open") !== null'));
       // It may do no more than the first one, and saves only its own files.
@@ -390,33 +375,33 @@ try {
         assert.match(await refused('document_open', { path: other }), /not opened here/);
       }
       writeFileSync(choice, path);
-      await ctrl('o');
+      await shortcut('o');
       await until('the same file', () => shows({ path }));
-      await ctrl('s');
+      await shortcut('s');
       await until('a save', async () => (await text('#message')) === 'Saved');
       assert.equal(readFileSync(path, 'utf8'), content);
 
       await go(window);
       await add(word, first);
-      await ctrl('s');
+      await shortcut('s');
       await until('a save', async () => (await text('#message')) === 'Saved');
       const winner = content.replace(word, word + first);
       await go(another);
       await add(word, second);
       // Neither a save nor a save while closing replaces what the first window wrote.
-      await ctrl('s');
+      await shortcut('s');
       await answer('changed outside the editor', 'Cancel');
-      closeButton(3);
+      await close(native);
       await answer('before closing', 'Save');
       await answer('changed outside the editor', 'Cancel');
       await until('the answer', async () => (await text('#message')) === 'Not saved' && !(await asks()));
-      closeButton(3);
+      await close(native);
       await answer('before closing', 'Cancel');
       assert.ok((await text('p[data-kind=paragraph]')).includes(word + second));
       assert.equal(await js('return document.querySelector("#unsaved").hidden'), false);
       assert.equal(readFileSync(path, 'utf8'), winner);
-      closeButton(3);
-      await answer('before closing', 'Discard');
+      await close(native);
+      await leave('Discard');
       await until('the window to close', async () => !(await handles()).includes(another));
       assert.equal(readFileSync(path, 'utf8'), winner);
       cases[i].saved = winner;
@@ -427,22 +412,19 @@ try {
       await go(window);
       await add(word, second);
     }
-    for (const index of [2, 1, 0]) closeButton(index);
+    for (const native of await windows()) await close(native);
     await until('the clean window to close', async () => !(await handles()).includes(missing));
     await go(hebrew.window);
-    await answer('before closing', 'Save');
+    await leave('Save');
     await until('the window to close', async () => (await handles()).join() === arabic.window);
     await go(arabic.window);
-    await until('the question', asks);
-    end();
-    await js('setTimeout(() => document.querySelector("dialog button").click(), 100)');
-    await until('the app to end', async () => !existsSync(`/proc/${pid}`));
+    await leave('Save');
+    await until('the app to end', async () => !running());
     for (const { path, saved, word, second } of cases) assert.equal(readFileSync(path, 'utf8'), saved.replace(word, word + second));
   }, ['מחקר א/פרק א.qmd', join('מחקר א', '..', 'بحث ١', 'فصل١.qmd'), 'אין/غائب.qmd']);
-  console.log('desktop smoke test passed on WebKitGTK');
+  console.log(`desktop smoke test passed on ${ENGINE}`);
 } finally {
-  try {
-    process.kill(-driver.pid);
-  } catch { /* It ended by itself, and what went wrong is thrown already. */ }
-  rmSync(home, { recursive: true, force: true });
+  await stop();
+  // Windows keeps files open for a moment after their program ends.
+  rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }

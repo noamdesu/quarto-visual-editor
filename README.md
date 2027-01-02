@@ -38,6 +38,7 @@ Install these, and restart the terminal so that it sees them on PATH:
 - [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with "Desktop development with C++", then [Rust](https://rustup.rs). WebView2 comes with Windows 11.
 - [Git](https://git-scm.com/downloads/win), [Node](https://nodejs.org) and [R](https://cran.r-project.org/bin/windows/base/), then `install.packages(c("knitr", "rmarkdown"))` in R. R's installer doesn't change PATH: add its `bin` folder, such as `C:\Program Files\R\R-4.6.2\bin`.
 - The Windows zip files of Quarto 2, Pandoc, Typst and [Poppler](https://github.com/oschwartz10612/poppler-windows/releases). Unpack them and add the folders that hold `q2.exe`, `pandoc.exe`, `typst.exe` and `pdffonts.exe` to PATH.
+- [Microsoft Edge WebDriver](https://developer.microsoft.com/microsoft-edge/tools/webdriver/), for the real-desktop test, in the version of the installed WebView2. Windows lists that under installed apps. Add its folder to PATH.
 
 ```sh
 npm ci
@@ -48,12 +49,13 @@ The commands work from PowerShell and the Command Prompt, which knows only doubl
 
 ### What each platform leaves out
 
-`npm run verify` ends with a list of what it did NOT RUN. The real-desktop test runs only on Linux. GitHub runs the same command on Linux and Windows, in `.github/workflows/verify.yml`, for every pull request that isn't a draft, and for `main`.
+`npm run verify` ends with a list of what it did NOT RUN. GitHub runs the same command on Linux and Windows, in `.github/workflows/verify.yml`, for every pull request that isn't a draft, and for `main`.
 
 ## Work on it
 
 - `npm run tauri dev` starts the app.
 - `npm run verify` runs every check: licenses, lint, unit, browser, Rust, render and real-desktop tests. It runs before each push. The last line says whether it passed, and everything the checks print is in `.verify/verify.log`.
+- `npm run test:desktop` builds the app and drives its real window: WebKitGTK on a virtual display on Linux, WebView2 on Windows, WKWebView on macOS. On macOS and Windows the window opens on your screen, and you can go on working. It answers for the system's file dialogs, so those are checked by hand.
 - `npm run check` runs the quick ones: types, lint, formatting and unit tests. It runs before each commit.
 - `npm run test:fuzz` makes 2,000 random edits and asks Quarto 2 whether the saved files say what the editor showed.
 - `npm run -s quarto-read -- 'צה"ל'` shows how Quarto 2 reads a piece of Markdown. It is stricter than Pandoc. With `--outline` it shows what holds what, on one line. [docs/agents/quarto-2.md](docs/agents/quarto-2.md) lists the surprises.
@@ -65,7 +67,8 @@ The commands work from PowerShell and the Command Prompt, which knows only doubl
 | `QVE_QUARTO` | Quarto 2 to test with. Default: `q2` on PATH |
 | `QVE_QUARTO_TOOLS` | Folders holding its Pandoc and Typst, if they aren't on PATH |
 | `QVE_QUARTO1` | Optional Quarto 1, for comparison. Reported, never blocking |
-| `TAURI_DRIVER` | `tauri-driver`, if it isn't on PATH |
+| `TAURI_DRIVER` | `tauri-driver`, if it isn't on PATH. Linux only |
+| `EDGE_DRIVER` | `msedgedriver`, if it isn't on PATH. Windows only |
 
 If the window is blank on NVIDIA, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
@@ -74,6 +77,7 @@ If the window is blank on NVIDIA, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 - `mcp/tools.json` defines the tool surface. `src-tauri/core` implements it once.
 - `src-tauri/src` exposes it to the window as Tauri commands; `qve-mcp` serves it over MCP:
   `qve-mcp --settings <file> --fonts src-tauri/resources/fonts`
+- `src-tauri/src/desktop_test.rs` is what lets the real-desktop test control the app. Only the Cargo feature `desktop-test` includes it, and a release build with that feature doesn't compile. `tests/desktop/driver.mjs` has the part for each system.
 - `src` is the TypeScript frontend. `src/editor/document.ts` is the document model, and `src/editor/save.ts` writes it back by copying everything that was not edited from the original text.
 - `fixtures/corpus` holds byte-exact test documents; git never converts their line endings.
 - `src-tauri/resources` holds the bundled fonts (SIL OFL 1.1) and the Typst direction filter.

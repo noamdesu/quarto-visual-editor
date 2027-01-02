@@ -4,8 +4,8 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { programs } from './toolchain.mjs';
 
-// The real-desktop run reads /proc and closes windows through X11.
-const desktop = process.platform === 'linux';
+/** What the real-desktop test controls the app with. macOS needs no program for it. */
+const drivers = { linux: ['tauriDriver'], win32: ['edgeDriver'] }[process.platform] ?? [];
 const quick = {
   css: ['npm run -s lint:css'],
   types: ['npx tsc --noEmit'],
@@ -21,15 +21,17 @@ const full = {
     'npm run -s build',
     [
       'npx playwright test --reporter=dot',
-      ['cargo fmt --all --check', 'cargo clippy --workspace --all-targets --locked -- -D warnings', 'cargo test --workspace --locked --quiet',
-        'npx tauri build --debug --no-bundle', ...(desktop ? ['npm run -s test:desktop'] : [])],
+      ['cargo fmt --all --check', 'cargo clippy --workspace --all-targets --locked -- -D warnings',
+        'cargo clippy --package quarto-visual-editor --features desktop-test --locked -- -D warnings', 'cargo test --workspace --locked --quiet',
+        // First the app as it is released, which nothing may control, then the one that the desktop test can.
+        'npx tauri build --debug --no-bundle', 'node tests/desktop/uncontrolled.mjs', 'npm run -s test:desktop'],
     ],
   ],
 };
 
 const lanes = process.argv.includes('--quick') ? quick : full;
 try {
-  programs('quarto', 'pandoc', 'typst', ...(lanes === full ? ['poppler'] : []), ...(lanes === full && desktop ? ['tauriDriver'] : []));
+  programs('quarto', 'pandoc', 'typst', ...(lanes === full ? ['poppler'] : []), ...(lanes === full ? drivers : []));
 } catch (error) {
   console.error(error.message);
   process.exit(1);
@@ -77,7 +79,7 @@ async function sequence(lane, steps) {
 await Promise.all(Object.entries(lanes).map(([lane, steps]) => sequence(lane, steps)));
 if (lanes === full) {
   const left = [
-    ...(desktop ? [] : ['the real-desktop test, which needs Linux']),
+    "the system's own file dialogs, which the real-desktop test answers for",
     ...(process.platform === 'linux' ? [] : ['the Rust tests of another program writing during a save, which only Linux can catch']),
     ...(process.platform === 'win32' ? ['the Rust tests of Unix permissions, links, file size limits and names that are not Unicode'] : ['the code only Windows uses']),
     ...(process.env.QVE_QUARTO1 ? [] : ['the comparison with Quarto 1, because QVE_QUARTO1 is not set']),
