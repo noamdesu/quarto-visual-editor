@@ -4,12 +4,12 @@
  */
 import { Mark as ProseMirrorMark, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { align } from './align';
-import { shownSource, type Block } from './blocks';
-import { directionalDiv, withDirection, type Direction } from './direction';
-import type { QmdDocument } from './document';
+import { isTextKind, shownSource, type Block } from './blocks';
+import { directionalDiv, explicitDirection, isBare, withDirection, type Direction } from './direction';
+import { holdsText, type QmdDocument } from './document';
 import { prefixed } from './inside';
 import { FENCE_FIRST, FENCE_LAST, lineCount, mend, SEAM } from './seams';
-import { isBlank, isHardBreak, isLineEnd, isRun, paragraphSource, type Piece } from './escape';
+import { isBlank, isHardBreak, isLineEnd, isRun, textSource, type Piece } from './escape';
 import { pieces, readInline, startsWithWord, undirected, type Mark, type MarkName, type Part } from './inline';
 import type { Visual } from './visual';
 
@@ -71,40 +71,66 @@ function partsOf(paragraph: ProseMirrorNode): Part[] {
   }
   return parts;
 }
-const isEmpty = (parts: Part[]) => parts.every((part) => !part.protected && /^[ \t\n]$/.test(part.text));
 
-interface Paragraph {
+/** A paragraph or a heading. They take each other's place, so they are compared and written together. */
+interface TextBlock {
   parts: Part[];
-  /** The directional div around it, if it has one, is included in `from` and `to`, and not in `inner`. */
+  /** For a paragraph, 0. */
+  level: number;
+  /** The attribute list of a heading, which its `direction` may have left behind. */
+  attributes: string;
+  /** Set by a heading's attributes, or by a div around a paragraph. The directional div around it, if it has one, is included in `from` and `to`, and not in `inner`. */
   direction: Direction | null;
   from: number;
   to: number;
   inner: { from: number; to: number };
 }
 /** A paragraph as the editor has it now. */
-type Shown = Pick<Paragraph, 'parts' | 'direction'>;
+type Shown = Pick<TextBlock, 'parts' | 'level' | 'attributes' | 'direction'>;
+const isSame = (one: Shown, other: Shown) =>
+  one.level === other.level && one.direction === other.direction && one.attributes === other.attributes;
+const isHeading = (one: Shown | undefined) => one !== undefined && one.level > 0;
+/** Goes into a gap that came from the original. Only a heading can do without a blank line there. */
+const parted = (...sides: (Shown | undefined)[]) => (sides.some(isHeading) ? '' : SEAM);
 const text = ({ parts }: Shown) => joined(parts);
+function shownIn(node: ProseMirrorNode): Shown {
+  const { level = 0, attributes = '', direction } = node.attrs as { level?: number; attributes?: string; direction: Direction | null };
+  return { parts: partsOf(node), level, attributes: level ? attributes : '', direction };
+}
 
 /** Remembers how the original's paragraphs read, for as long as the document is open. */
-const originals = new WeakMap<readonly Block[], Paragraph[]>();
-function paragraphsOf(source: string, blocks: readonly Block[], visual: Visual): Paragraph[] {
+const originals = new WeakMap<readonly Block[], TextBlock[]>();
+function paragraphsOf(source: string, blocks: readonly Block[], visual: Visual): TextBlock[] {
   let paragraphs = originals.get(blocks);
   if (!paragraphs) {
-    paragraphs = blocks.filter(({ kind }) => kind === 'paragraph')
-      .map(({ from, to, wrapped }) => {
-        const inner = wrapped ?? { from, to };
-        return { from, to, inner, direction: wrapped?.direction ?? null, parts: textParts(source.slice(inner.from, inner.to), visual) };
+    paragraphs = blocks.filter(({ kind }) => isTextKind(kind))
+      .map(({ from, to, wrapped, heading }) => {
+        const inner = heading ?? wrapped ?? { from, to };
+        const { level = 0, attributes = '' } = heading ?? {};
+        return { from, to, inner, level, attributes, direction: wrapped?.direction ?? explicitDirection(attributes), parts: textParts(source.slice(inner.from, inner.to), visual) };
       });
     originals.set(blocks, paragraphs);
   }
   return paragraphs;
 }
 
-interface Written { saved: string; paragraphs: string[] }
+const isEmpty = ({ parts }: Shown) => parts.every((part) => !part.protected && /^[ \t\n]$/.test(part.text));
+/**
+ * Which of these go into the file. An empty paragraph or heading doesn't: it looks like a blank line, and Quarto 2 would
+ * number the heading. Only an empty heading that the file already had stays.
+ */
+function writtenOf(old: TextBlock[], nodes: ProseMirrorNode[]): ProseMirrorNode[] {
+  const all = nodes.map(shownIn);
+  if (!all.some(isEmpty)) return nodes;
+  const kept = keptFrom(old, all);
+  return nodes.filter((_, i) => !isEmpty(all[i]!) || (isHeading(all[i]) && kept[i] !== -1));
+}
+
+/** `texts` has the inside of each of `nodes`, the paragraphs and headings that no other block holds. */
+interface Written { saved: string; nodes: ProseMirrorNode[]; texts: string[] }
 
 export const serialize = (document: QmdDocument): string => write(document).saved;
 
-/** The whole file, and the inside of each paragraph that no other block holds. */
 function write(document: QmdDocument): Written {
   const { source, blocks, root } = document;
   const front = root.firstChild;
@@ -121,6 +147,7 @@ function write(document: QmdDocument): Written {
 /** `root` may also be a block that holds others, and `source` its inside. `ending` is for one that has no line ending of its own. */
 function writeBlocks({ source, blocks, root, visual }: QmdDocument, ending?: string): Written {
   const written: string[] = [];
+  const nodes: ProseMirrorNode[] = [];
   const paragraphs = paragraphsOf(source, blocks, visual);
   const findMoved = movedFrom(paragraphs, root);
   const start = source.startsWith('\ufeff') ? 1 : 0;
@@ -132,16 +159,15 @@ function writeBlocks({ source, blocks, root, visual }: QmdDocument, ending?: str
   // Other blocks are edited but never added or removed, so they divide both documents into the same stretches of paragraphs.
   for (let i = 0; i <= blocks.length; i += 1) {
     const block = blocks[i];
-    if (block?.kind === 'paragraph') continue;
-    const old: Paragraph[] = [];
+    if (block && isTextKind(block.kind)) continue;
+    const old: TextBlock[] = [];
     while (paragraphs[next] && (!block || paragraphs[next]!.from < block.from)) old.push(paragraphs[next++]!);
-    const now: Shown[] = [];
-    for (; child < root.childCount && root.child(child).type.name === 'paragraph'; child += 1) {
-      const parts = partsOf(root.child(child));
-      if (!isEmpty(parts)) now.push({ parts, direction: root.child(child).attrs.direction as Direction | null });
-    }
+    const run: ProseMirrorNode[] = [];
+    for (; child < root.childCount && holdsText(root.child(child)); child += 1) run.push(root.child(child));
+    const now = writtenOf(old, run);
+    nodes.push(...now);
     const to = block ? block.from : source.length;
-    saved += stretch(source, old, now, findMoved, written, { from: at, to, after: at > start, before: block !== undefined, ending: endingNear(source, at, ending), visual });
+    saved += stretch(source, old, now.map(shownIn), findMoved, written, { from: at, to, after: at > start, before: block !== undefined, ending: endingNear(source, at, ending), visual });
     if (block) {
       const node = root.maybeChild(child);
       const holds = block.kind === 'quote' || block.kind === 'list';
@@ -155,7 +181,7 @@ function writeBlocks({ source, blocks, root, visual }: QmdDocument, ending?: str
       if (block.kind === 'metadata') front = saved.length;
     }
   }
-  return { saved: mend(saved, endingNear(source, source.length, ending), front), paragraphs: written };
+  return { saved: mend(saved, endingNear(source, source.length, ending), front), nodes, texts: written };
 }
 
 /** A line may leave out the prefixes of all the blocks it is in, but not of some. Where lines came or went, one that changed gets them all. */
@@ -202,17 +228,18 @@ function rawSource(source: string, { from, to }: Block, text: string, ending: st
 }
 
 /** The original of a paragraph that now stands somewhere else. */
-type FindMoved = (parts: Part[]) => Paragraph | undefined;
-function movedFrom(paragraphs: Paragraph[], root: ProseMirrorNode): FindMoved {
-  let originals: Map<string, Paragraph> | undefined;
-  return (parts) => {
-    originals ??= new Map(paragraphs.map((paragraph) => [joined(paragraph.parts), paragraph]));
-    const key = joined(parts);
-    const original = originals.get(key);
+type FindMoved = (shown: Shown) => TextBlock | undefined;
+function movedFrom(paragraphs: TextBlock[], root: ProseMirrorNode): FindMoved {
+  let originals: Map<string, TextBlock> | undefined;
+  const exact = (one: Shown) => `${isHeading(one)}\0${text(one)}`;
+  return (shown) => {
+    originals ??= new Map(paragraphs.flatMap((paragraph) => [[text(paragraph), paragraph], [exact(paragraph), paragraph]] as const));
+    const key = text(shown);
+    const original = originals.get(exact(shown)) ?? originals.get(key);
     if (!original?.parts.some(({ source }) => source.search(BIDI_CONTROLS) !== -1)) return original;
     // A copy may not add bidi controls. A paragraph that only moved keeps its own.
     const count = (keys: string[]) => keys.filter((other) => other === key).length;
-    const shownNow = root.children.filter((node) => node.type.name === 'paragraph').map((node) => joined(partsOf(node)));
+    const shownNow = root.children.filter(holdsText).map((node) => joined(partsOf(node)));
     return count(shownNow) <= count(paragraphs.map((paragraph) => joined(paragraph.parts))) ? original : undefined;
   };
 }
@@ -220,9 +247,9 @@ function movedFrom(paragraphs: Paragraph[], root: ProseMirrorNode): FindMoved {
 /** Where a stretch lies in the source, whether another block comes `before` its end or `after` its start, and how to read and write there. */
 interface Place { from: number; to: number; after: boolean; before: boolean; ending: string; visual: Visual }
 
-/** For each paragraph, the original it was kept from, or -1. A change of direction alone keeps it. */
-function keptFrom(old: Paragraph[], now: Shown[]): number[] {
-  const whole = (paragraph: Shown) => `${paragraph.direction}\0${text(paragraph)}`;
+/** For each paragraph, the original it was kept from, or -1. A change of direction or style alone keeps it. */
+function keptFrom(old: TextBlock[], now: Shown[]): number[] {
+  const whole = (paragraph: Shown) => `${paragraph.level} ${paragraph.direction} ${paragraph.attributes}\0${text(paragraph)}`;
   const kept = align(old.map(whole), now.map(whole));
   let last = -1;
   for (let i = 0; i < now.length; i += 1) {
@@ -239,32 +266,37 @@ function keptFrom(old: Paragraph[], now: Shown[]): number[] {
   return kept;
 }
 
-function stretch(source: string, old: Paragraph[], now: Shown[], findMoved: FindMoved, written: string[], { from, to, after, before, ending, visual }: Place): string {
+function stretch(source: string, old: TextBlock[], now: Shown[], findMoved: FindMoved, written: string[], { from, to, after, before, ending, visual }: Place): string {
   const kept = keptFrom(old, now);
-  const inside = ({ inner }: Paragraph) => source.slice(inner.from, inner.to);
-  if (old.length === now.length && kept.every((index, i) => index === i && old[i]!.direction === now[i]!.direction)) {
+  const inside = ({ inner }: TextBlock) => source.slice(inner.from, inner.to);
+  if (old.length === now.length && kept.every((index, i) => index === i && isSame(old[i]!, now[i]!))) {
     written.push(...old.map(inside));
     return source.slice(from, to);
   }
   const separator = ending + ending;
 
-  /** Puts a paragraph in the div its direction asks for: its original one, or else a new one. */
-  const wrap: Wrap = (text, direction, original) => {
+  /** Puts a paragraph in the div its direction asks for, and the markup of a heading around its text: the original's, or else new. */
+  const wrap: Wrap = (text, shown, original) => {
     written.push(text);
+    if (isHeading(shown)) return headingSource(source, text, shown, isHeading(original) ? original : undefined);
+    const { direction } = shown;
     if (!direction || !text) return text;
-    if (!original?.direction) {
+    if (!original?.direction || isHeading(original)) {
       const { before, after } = directionalDiv(direction, ending);
       return before + text + after;
     }
     const open = source.slice(original.from, original.inner.from);
     return (direction === original.direction ? open : withDirection(open, direction)) + text + source.slice(original.inner.to, original.to);
   };
-  const seam = (...sides: (Paragraph | undefined)[]) => (sides.some((side) => side?.direction) ? SEAM : '');
+  const copy = (original: TextBlock, shown: Shown) => (isHeading(original) === isHeading(shown) ? wrap(inside(original), shown, original)
+    : rewrite([original], [shown], [], ending, wrap, visual));
   /** What stands between an original paragraph and the one before it. */
-  const gapBefore = (index: number) => source.slice(old[index - 1]!.to, old[index]!.from) + seam(old[index - 1], old[index]);
+  const gapBefore = (index: number) => source.slice(old[index - 1]!.to, old[index]!.from);
+  /** The same beside another block, whose neighbour may have had no blank line there because of its markup. */
+  const edge = (was: TextBlock | undefined, is: Shown | undefined) => (was?.direction || isHeading(was) ? parted(is) : '');
 
-  let lead = source.slice(from, old[0]?.from ?? to) + seam(old[0]);
-  let trail = old.length ? seam(old.at(-1)) + source.slice(old.at(-1)!.to, to) : '';
+  let lead = source.slice(from, old[0]?.from ?? to) + edge(old[0], now[0]);
+  let trail = old.length ? edge(old.at(-1), now.at(-1)) + source.slice(old.at(-1)!.to, to) : '';
   if (!now.length) {
     // One of the two gaps goes with the paragraphs. The end of the file stays as it was.
     if (after && before) return lineCount(trail) > lineCount(lead) ? trail : lead;
@@ -281,8 +313,8 @@ function stretch(source: string, old: Paragraph[], now: Shown[], findMoved: Find
   for (let i = 0; i < now.length;) {
     if (kept[i] !== -1) {
       const index = kept[i]!;
-      if (i > 0) body += last !== -1 ? gapBefore(index) : separator;
-      body += wrap(inside(old[index]!), now[i]!.direction, old[index]);
+      if (i > 0) body += last !== -1 ? gapBefore(index) + parted(now[i - 1], now[i]) : separator;
+      body += copy(old[index]!, now[i]!);
       last = index;
       i += 1;
       continue;
@@ -292,7 +324,7 @@ function stretch(source: string, old: Paragraph[], now: Shown[], findMoved: Find
     while (end < now.length && kept[end] === -1) end += 1;
     const until = end < now.length ? kept[end]! : old.length;
     const replaced = old.slice(last + 1, until);
-    if (i > 0) body += replaced.length && last !== -1 ? gapBefore(last + 1) : separator;
+    if (i > 0) body += replaced.length && last !== -1 ? gapBefore(last + 1) + parted(now[i - 1], now[i]) : separator;
     // Moved paragraphs are copied from where they were, and the rest is written between them.
     let first = i;
     let moved = 0;
@@ -303,11 +335,11 @@ function stretch(source: string, old: Paragraph[], now: Shown[], findMoved: Find
       moved += 1;
     };
     for (let j = i; j < end; j += 1) {
-      const original = findMoved(now[j]!.parts);
+      const original = findMoved(now[j]!);
       if (!original) continue;
       write(j);
       if (moved) body += separator;
-      body += wrap(inside(original), now[j]!.direction, original);
+      body += copy(original, now[j]!);
       moved += 1;
       first = j + 1;
     }
@@ -329,7 +361,32 @@ function pairUp(parts: readonly Part[], partners: Map<Part, Part>): void {
   for (const part of parts) if (part.pair !== undefined) partners.set(part, parts[part.pair]!);
 }
 
-type Wrap = (text: string, direction: Direction | null, original?: Paragraph) => string;
+type Wrap = (text: string, shown: Shown, original?: TextBlock) => string;
+
+/** A heading with its text, written with as much of the original's markup as still fits. */
+function headingSource(source: string, text: string, shown: Shown, original?: TextBlock): string {
+  const { level, direction } = shown;
+  const hashes = '#'.repeat(level);
+  // Blanks may stand on both sides of it. They are part of the markup.
+  const [, indent = '', blanks = ''] = original ? /^( *)#+([ \t]*)/.exec(source.slice(original.from, original.inner.from))! : [];
+  const isKept = original && source.slice(original.inner.from, original.inner.to) === text;
+  let end = original ? source.slice(original.inner.to, original.to) : '';
+  if (!original || original.attributes !== shown.attributes || original.direction !== direction) {
+    const attributes = attributesOf(shown);
+    end = attributes && ` ${attributes}`;
+  // Right after new text, they may become those of a link or a span.
+  } else if (!isKept && end.startsWith('{')) end = ` ${end}`;
+  return text || end.trim() ? `${indent}${hashes}${blanks || ' '}${text}${text ? end : end.trimStart()}` : indent + hashes;
+}
+
+/** The attribute list of a heading, with the direction it has now. */
+function attributesOf({ attributes, direction }: Shown): string {
+  if (explicitDirection(attributes) === direction) return attributes;
+  // Quarto 2 refuses anything beside the short form of `.unnumbered`.
+  const long = attributes.replace(/^\{[ \t]*-[ \t]*\}$/, '{.unnumbered}') || '{}';
+  const changed = withDirection(long, direction ?? 'auto');
+  return isBare(changed) ? '' : changed;
+}
 
 /** With more moves than this in one place, what is left counts as typed. */
 const MOVES = 20;
@@ -369,7 +426,7 @@ function keepMoved(before: readonly Part[], after: readonly Part[], kept: number
 }
 
 /** `gaps` holds what stood between the original paragraphs. */
-function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string, wrap: Wrap, visual: Visual): string {
+function rewrite(old: TextBlock[], now: Shown[], gaps: string[], ending: string, wrap: Wrap, visual: Visual): string {
   const breakPart: Part = { text: BREAK, source: '', protected: false };
   const flatten = (list: Part[][]) => list.flatMap((parts, i) => (i ? [breakPart, ...parts] : parts));
   const after = flatten(now.map(({ parts }) => parts));
@@ -405,11 +462,11 @@ function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string,
   let paragraph: Piece[] = [];
   let finished = 0;
   // A paragraph keeps the div of the one its text comes from, or of the one it replaces.
-  let owner: Paragraph | undefined;
+  let owner: TextBlock | undefined;
   const ownerAt = before.map(((at) => (part: Part) => old[part === breakPart ? at++ : at])(0));
   const finish = () => {
     owner ??= old.length === now.length ? old[finished] : undefined;
-    written += wrap(paragraphSource(paragraph, partners, ending), now[finished]!.direction, owner);
+    written += wrap(textSource(paragraph, partners, ending, isHeading(now[finished]) ? 'heading' : 'paragraph'), now[finished]!, owner);
     paragraph = [];
     owner = undefined;
     finished += 1;
@@ -418,7 +475,7 @@ function rewrite(old: Paragraph[], now: Shown[], gaps: string[], ending: string,
     const index = kept[i]!;
     if (part === breakPart) {
       finish();
-      written += (index === -1 ? undefined : gapAt.get(index)) ?? ending + ending;
+      written += index === -1 ? ending + ending : gapAt.get(index)! + parted(now[finished - 1], now[finished]);
       return;
     }
     const origin = index === -1 ? undefined : before[index];
@@ -462,8 +519,8 @@ export function trimmed(paragraph: ProseMirrorNode, { from, to }: Range): Range 
 
 /** A part of a paragraph as Markdown that can stand in brackets, written as the file has it, without the directions set inside it. */
 export function phraseSource(document: QmdDocument, paragraph: ProseMirrorNode, { from, to }: Range): string {
-  const shownNow = document.root.children.filter((node) => node.type.name === 'paragraph' && !isEmpty(partsOf(node)));
-  const before = textParts(write(document).paragraphs[shownNow.indexOf(paragraph)]!, document.visual);
+  const { nodes, texts } = write(document);
+  const before = textParts(texts[nodes.indexOf(paragraph)]!, document.visual);
   const after = partsOf(paragraph);
   const kept = align(before.map(keyOf), after.map(keyOf));
   const partners = new Map<Part, Part>();
@@ -497,5 +554,5 @@ export function phraseSource(document: QmdDocument, paragraph: ProseMirrorNode, 
     piece.settledFar = piece.settled && joins(i - 2) && joins(i + 1);
   });
   // At the start of a span, Quarto 2 reads a lone `^` as a footnote, and these pairs as an editor's marks.
-  return paragraphSource(phrase, partners, '\n', true).replace(/^(?=\^[^\s[^]*$|\+\+|!!|>>)/, '\\');
+  return textSource(phrase, partners, '\n', 'phrase').replace(/^(?=\^[^\s[^]*$|\+\+|!!|>>)/, '\\');
 }

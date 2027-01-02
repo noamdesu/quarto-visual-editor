@@ -106,6 +106,13 @@ export function redirected(construct: string, direction: BlockDirection): { sour
 }
 export const undirected = (construct: string) => redirected(construct, 'auto');
 
+/** Whether a construct is a hard line break. */
+export const isHardBreakSource = (construct: string): boolean => /^(?:\\| {2,})[\r\n]+$/.test(construct);
+
+/** A construct as it can stand in a heading, which ends with its line. */
+export const oneLine = (construct: string): string =>
+  construct.replace(/(\\*)[ \t]*(?:\r\n|\n|\r)[ \t]*/g, (_, slashes: string) => `${slashes.length % 2 ? slashes.slice(1) : slashes} `);
+
 const blank = (text: string) => text.replace(/\S/g, ' ');
 
 /**

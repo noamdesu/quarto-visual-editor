@@ -75,7 +75,25 @@ pub fn bar(app: &AppHandle, window: Option<&str>) -> tauri::Result<Menu<Wry>> {
         .copy()
         .paste()
         .select_all();
+    // On Windows a menu would take AltGr with a digit, which types @ and } on many keyboards. There the page alone listens,
+    // and the menu only shows the keys.
+    let styled = |command: &str, text: &str, digit: &str| match () {
+        () if cfg!(windows) => item(command, &format!("{text}\tCtrl+Alt+{digit}"), None),
+        () => item(command, text, Some(&format!("Alt+{digit}"))),
+    };
+    let style = SubmenuBuilder::new(app, "&Style")
+        .item(&styled("normal-text", "&Normal Text", "0")?)
+        .separator()
+        .item(&styled("heading-1", "Heading &1", "1")?)
+        .item(&styled("heading-2", "Heading &2", "2")?)
+        .item(&item("heading-3", "Heading &3", None)?)
+        .item(&item("heading-4", "Heading &4", None)?)
+        .item(&item("heading-5", "Heading &5", None)?)
+        .item(&item("heading-6", "Heading &6", None)?)
+        .build()?;
     let format = SubmenuBuilder::new(app, "F&ormat")
+        .item(&style)
+        .separator()
         .item(&item("rtl", "&Right-to-left", Some("Shift+D"))?)
         .item(&item("ltr", "&Left-to-right", Some("Shift+A"))?)
         .item(&item("auto", "&Automatic Direction", None)?)

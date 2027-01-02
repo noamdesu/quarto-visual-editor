@@ -6,8 +6,10 @@ import { extensions, NEW_DOCUMENT, parse } from './editor/document';
 import { directions } from './editor/directions';
 import { editing } from './editor/editing';
 import type { BlockDirection } from './editor/direction';
+import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { undoHistory } from './editor/history';
 import { directionSet, setDirection } from './editor/override';
+import { levelAt, setLevel } from './editor/style';
 import { addLanguage, languageProblem, type Language } from './editor/language';
 import { rawBlocks } from './editor/raw';
 import { warnings } from './editor/warnings';
@@ -30,6 +32,8 @@ interface Surfaces {
   unsaved: HTMLElement;
   /** Each sets the direction its `data-direction` names. */
   directions: HTMLButtonElement[];
+  /** The level of the heading at the caret, or 0 for a paragraph. */
+  style: HTMLSelectElement;
   /** What is broken in the document, each leading to its place. */
   warnings: HTMLElement;
   onOpened: () => void;
@@ -43,8 +47,8 @@ function explain(message: string): (string | HTMLElement)[] {
 
 const LANGUAGES: { id: Language; label: string }[] = [{ id: 'he', label: 'Hebrew' }, { id: 'ar', label: 'Arabic' }];
 
-/** The one open document: creating, opening, saving and closing it, setting its language and directions, and undoing and redoing its edits. */
-export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open' | 'save' | 'saveAs' | 'setLanguage' | 'close' | 'undo' | 'redo', () => void> & { direct: (direction: BlockDirection) => void; quit: (attempt: number) => void } {
+/** The one open document: creating, opening, saving and closing it, setting its language, styles and directions, and undoing and redoing its edits. */
+export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open' | 'save' | 'saveAs' | 'setLanguage' | 'close' | 'undo' | 'redo', () => void> & { direct: (direction: BlockDirection) => void; style: (level: number) => void; quit: (attempt: number) => void } {
   let file: OpenFile | undefined;
   let busy = false;
   /** Closing or quitting, asked for while something else was under way. */
@@ -103,24 +107,51 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     return found.length;
   }
 
-  function showDirection(editor: Editor): void {
-    const direction = directionSet(editor.state);
+  /** Shows what is set where the caret is. */
+  function showFormat({ state }: Editor): void {
+    ui.style.value = String(levelAt(state) ?? '');
+    const direction = directionSet(state);
     for (const button of ui.directions) button.setAttribute('aria-pressed', String(button.dataset.direction === direction));
   }
 
-  /** Sets the direction of what is selected. */
-  function direct(direction: BlockDirection): void {
+  /** Changes what is selected, or says why it can't be done. */
+  function format(change: (state: EditorState, file: OpenFile) => Transaction | string): void {
     if (!file || file.editor.view.composing) return;
     const { state, view } = file.editor;
-    const result = setDirection(state, file.opened, direction);
+    const result = change(state, file);
     if (typeof result === 'string') ui.message.textContent = result;
     else {
       view.dispatch(result.scrollIntoView());
       // What is typed next is a step of its own too.
       view.dispatch(closeHistory(view.state.tr));
     }
-    view.focus();
   }
+  const focusText = () => file?.editor.view.focus();
+
+  /** Sets the direction of what is selected. */
+  function direct(direction: BlockDirection): void {
+    format((state, { opened }) => setDirection(state, opened, direction));
+    focusText();
+  }
+  /** Makes what is selected a heading of a level, or with 0 a paragraph. */
+  const setStyle = (level: number) => format((state) => setLevel(state, level));
+  function style(level: number): void {
+    setStyle(level);
+    focusText();
+  }
+  // With the keyboard, the arrow keys may change a closed list at each step. The focus stays there until Enter or Escape.
+  let byPointer = false;
+  ui.style.addEventListener('pointerdown', () => { byPointer = true; });
+  ui.style.addEventListener('keydown', ({ key }) => {
+    byPointer = false;
+    if (key === 'Escape') focusText();
+  });
+  ui.style.addEventListener('change', () => {
+    setStyle(Number(ui.style.value));
+    // Where nothing could be changed, the list shows again what is there.
+    if (file) showFormat(file.editor);
+    if (byPointer) focusText();
+  });
   for (const button of ui.directions) button.addEventListener('click', () => direct(button.dataset.direction as BlockDirection));
 
   /** The button stays reachable where it does nothing, so that it can say why. */
@@ -147,7 +178,7 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     const element = document.createElement('div');
     const editor = new Editor({
       element, extensions: [...extensions, editing, undoHistory, rawBlocks, directions.configure({ projectMetadata })], content: opened.root.toJSON(), onUpdate: changed,
-      onTransaction: ({ editor }) => showDirection(editor),
+      onTransaction: ({ editor }) => showFormat(editor),
       editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document text' } },
     });
     file?.editor.destroy();
@@ -157,7 +188,8 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     ui.name.replaceChildren(place === null ? 'Untitled' : pathText(place.name));
     ui.save.disabled = false;
     for (const button of ui.directions) button.disabled = false;
-    showDirection(editor);
+    ui.style.disabled = false;
+    showFormat(editor);
     ui.saveAs.disabled = false;
     showLanguage(file);
     ui.onOpened();
@@ -303,6 +335,6 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
   return {
     start: () => void start(), close: () => void close(), quit: (attempt) => void quit(attempt),
     create: () => void create(), open: () => void open(), save: () => void save(), saveAs: () => void saveAs(), setLanguage: () => void setLanguage(),
-    undo: () => travel(undo), redo: () => travel(redo), direct,
+    undo: () => travel(undo), redo: () => travel(redo), direct, style,
   };
 }

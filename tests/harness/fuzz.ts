@@ -1,10 +1,11 @@
-/** Random edits of plain paragraphs, and what should come of them. */
+/** Random edits of paragraphs and headings, and what should come of them. */
 import { Transform } from '@tiptap/pm/transform';
 import type { Node } from '@tiptap/pm/model';
 import { EditorState, NodeSelection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { expect } from 'vitest';
 import { parse, serialize } from '../../src/editor/document';
 import { setDirection } from '../../src/editor/override';
+import { joinLines, setLevelAt } from '../../src/editor/style';
 import { randomFrom } from './random';
 
 const TYPED = ['*', '_', '"', "'", '`', '$', '[', ']', '{', '}', '<', '>', '@', '#', '-', '.', '~', '^', '\\', '|', ':', '(', ')', '!', '&',
@@ -14,14 +15,17 @@ const DOCUMENTS = [
   'אחת\\\nשתיים -- סוף...\n\nثلاثة  \nأربعة 1--5', 'ראה [^1]: כאן\n\nwait...what "q"\n\nא\\\n[@smith2020] ב', 'שלום [@smith2020] عالم',
   'אחת שתיים\nשלוש *ארבע* חמש', 'word @said1978 [p. 4] "quoted text" it\'s\n2 * 3 end', 'س `code` ص\\*ع -- ت', 'א _ב_ ג $x$ ד',
   'plain words only here', 'a^2 and b^3 ~c d~ [ל](u) ו',
+  '# כותרת {#sec-a .b}\nפסקה ראשונה\n## שנייה [ל](u){.c} {.d}', 'فقرة\n### عنوان `x` -- "q"\n\n1\\. نص\nسطر', '#  1. אחת [@smith2020] 2 * 3\n\nא\\\nב',
 ];
 
 export interface Edited { shown: string[]; saved: string; plain: string; reopened: string }
 // Both sides as plain text: a construct is ◊, and a hard break at the edge of a paragraph is dropped, as saving does.
 export const compact = (text: string) => text.replace(/^[\s⏎]+|[\s⏎]+$/g, '').replace(/⏎/g, '◊')
   .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/–/g, '--').replace(/—/g, '---').replace(/…/g, '...').replace(/\s/g, '');
-const shownText = (paragraph: Node) => compact(paragraph.children
+const shownText = (block: Node) => (block.type.name === 'heading' ? `${block.attrs.level}#` : '') + compact(block.children
   .map((node) => (node.isText ? node.text! : /^(?:\\| +)[\r\n]+$/.test(node.attrs.source) ? '⏎' : '◊')).join(''));
+/** An empty heading isn't saved. */
+const isShown = (text: string) => !/^(?:\d#)?$/.test(text);
 
 /** Makes random edits, each from the same documents. A seed repeats them. */
 export function randomEdits(seed: number): () => Edited {
@@ -37,20 +41,27 @@ export function randomEdits(seed: number): () => Edited {
         else if (!node.childCount) places.push(at + 1);
       });
       const at = pick(places);
-      const kind = random(10);
-      if (kind < 6) {
+      const kind = random(12);
+      if (kind > 9) {
+        setLevelAt(tr, tr.doc.resolve(at).before(1), random(7));
+      } else if (kind < 6) {
         tr.insert(at, tr.doc.type.schema.text(Array.from({ length: 1 + random(6) }, () => pick(TYPED)).join('')));
       } else if (kind < 8) {
         tr.delete(at, Math.min(tr.doc.resolve(at).end(), at + 1 + random(5)));
       } else if (kind === 8) {
         tr.split(at);
+        // The name stays with the first half.
+        const second = tr.doc.resolve(at + 2);
+        if (second.parent.type.name === 'heading') tr.setNodeAttribute(second.before(), 'attributes', '');
       } else if (tr.doc.childCount > 1) {
         const first = tr.doc.child(0);
         if (random(2)) tr.join(first.nodeSize);
         else tr.delete(0, first.nodeSize).insert(tr.doc.content.size, first);
       }
+      // As the window does after every edit.
+      if (tr.doc.firstChild!.type.name === 'heading') joinLines(tr, 0);
     }
-    const shown = tr.doc.children.map(shownText).filter(Boolean);
+    const shown = tr.doc.children.map(shownText).filter(isShown);
     const plain = serialize({ ...opened, root: tr.doc });
     // Half of them get a direction by hand too, which changes nothing about the text.
     let state = EditorState.create({ doc: tr.doc });

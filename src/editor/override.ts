@@ -13,7 +13,7 @@ import { phraseSource, trimmed, type Range } from './save';
 interface Selected { node: ProseMirrorNode; at: number; from: number; to: number }
 
 /** The blocks a selection covers, and which part of each. One it only touches the edge of isn't covered. */
-function blocksIn(selection: Selection, doc: ProseMirrorNode): Selected[] {
+export function blocksIn(selection: Selection, doc: ProseMirrorNode): Selected[] {
   const list: Selected[] = [];
   doc.forEach((node, at) => {
     const start = at + 1;

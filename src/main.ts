@@ -6,7 +6,7 @@ import { isAsking } from './dialog';
 import { mountEnvironment } from './environment-panel';
 import { openWindow } from './ipc';
 import { compact } from './markup';
-import { describeShortcut, onShortcut } from './shortcuts';
+import { describeShortcut, onShortcut, shortcutName, shortcutText } from './shortcuts';
 import { isMac } from './system';
 import { mountWorkspace } from './workspace';
 
@@ -19,6 +19,10 @@ app.innerHTML = compact(`
     <button type="button" id="save-as" disabled>Save As…</button>
     <button type="button" id="language" disabled>Language</button>
     <button type="button" id="new-window">New window</button>
+    <select id="style" aria-label="Style" disabled>
+      <option value="0">Normal text</option>
+      ${[1, 2, 3, 4, 5, 6].map((level) => `<option value="${level}">Heading ${level}</option>`).join('')}
+    </select>
     <div id="direction" role="group" aria-label="Text direction">
       <button type="button" data-direction="auto" aria-pressed="false" disabled>Auto</button>
       <button type="button" data-direction="rtl" aria-pressed="false" disabled>Right-to-left</button>
@@ -48,6 +52,7 @@ const workspace = mountWorkspace({
   saveAs: find<HTMLButtonElement>('save-as'),
   language: find<HTMLButtonElement>('language'),
   unsaved: find('unsaved'),
+  style: find<HTMLSelectElement>('style'),
   directions: [...find('direction').querySelectorAll('button')],
   warnings: find('warnings'),
   onOpened: () => (environment.open = false),
@@ -69,7 +74,12 @@ for (const { button, action, key } of Object.values(BUTTONS)) {
 const direction = (name: string) => find('direction').querySelector<HTMLElement>(`[data-direction=${name}]`)!;
 describeShortcut(direction('rtl'), 'Shift+KeyD');
 describeShortcut(direction('ltr'), 'Shift+KeyA');
+const LEVEL_KEYS: Record<string, number> = { 'Alt+Digit1': 1, 'Alt+Digit2': 2, 'Alt+Digit0': 0 };
+const style = find<HTMLSelectElement>('style');
+style.title = Object.entries(LEVEL_KEYS).map(([key, level]) => `${style.options[level]!.text}: ${shortcutText(key)}`).join('\n');
+style.setAttribute('aria-keyshortcuts', Object.keys(LEVEL_KEYS).map(shortcutName).join(' '));
 onShortcut({
+  ...Object.fromEntries(Object.entries(LEVEL_KEYS).map(([key, level]) => [key, () => workspace.style(level)])),
   KeyZ: workspace.undo, 'Shift+KeyZ': workspace.redo, ...(isMac ? {} : { KeyY: workspace.redo }),
   'Shift+KeyD': () => workspace.direct('rtl'), 'Shift+KeyA': () => workspace.direct('ltr'),
 }, { edits: true });
@@ -83,7 +93,9 @@ const travel = (command: 'undo' | 'redo') => {
 window.addEventListener('menu', (event) => {
   const command = (event as CustomEvent<string>).detail;
   if (isAsking()) return;
+  const level = command === 'normal-text' ? '0' : /^heading-([1-6])$/.exec(command)?.[1];
   if (command === 'undo' || command === 'redo') travel(command);
+  else if (level) workspace.style(Number(level));
   else (BUTTONS[command]?.button ?? direction(command)).click();
 });
 // The desktop side sends this when the user closes the window, and leaves the closing to it.

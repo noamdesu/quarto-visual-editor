@@ -24,7 +24,9 @@ test(`Quarto reads ${count} random edits as they were shown (FUZZ_SEED=${seed} F
   const read: { problems: string[]; blocks?: Inline[] }[] = await quartoReadAll(cases.map(({ saved }) => saved));
   // A phrase that cuts through a dash, a quotation or the like needs escapes, which Auto then can't tell from the user's own.
   const onlyAdded = ({ plain, saved }: Edited) => {
-    const bare = saved.replace(/^::: \{dir="..."\}\n|\n:::$/gm, '').replace(/\]\{dir="..."\}/, '');
+    const bare = saved.replace(/^::: \{dir="..."\}\n|\n:::$/gm, '').replace(/\]\{dir="..."\}/, '')
+      // A heading has it among its attributes.
+      .replace(/^(#+ .*) \{dir="..."\}$/gm, '$1').replace(/^(#+ .*) dir="..."\}$/gm, '$1}');
     return bare === plain || Array.from({ length: bare.length }, (_, i) => i).some((i) => bare[i] === '[' && bare.slice(0, i) + bare.slice(i + 1) === plain);
   };
   const exact = cases.filter(onlyAdded);
@@ -32,7 +34,8 @@ test(`Quarto reads ${count} random edits as they were shown (FUZZ_SEED=${seed} F
   expect(exact.filter(({ plain, reopened }) => plain !== reopened).slice(0, 10)).toEqual([]);
   const wrong = cases.flatMap(({ shown, saved }, i) => {
     const { problems, blocks } = read[i]!;
-    const found = blocks?.flatMap((block) => (block.t === 'Div' ? block.c[1] as Inline[] : [block])).map(({ t, c }) => (t === 'Para' ? compact(inlineText(c)) : `(${t})`));
+    const found = blocks?.flatMap((block) => (block.t === 'Div' ? block.c[1] as Inline[] : [block])).map(({ t, c }) => (
+      t === 'Para' ? compact(inlineText(c)) : t === 'Header' ? `${c[0]}#${compact(inlineText(c[2]))}` : `(${t})`));
     return problems.length || JSON.stringify(found) !== JSON.stringify(shown) ? [{ saved, shown, found, problems }] : [];
   });
   expect(wrong.sort((a, b) => a.saved.length - b.saved.length).slice(0, 10)).toEqual([]);

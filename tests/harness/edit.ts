@@ -6,7 +6,7 @@ import { VISUAL, type Visual } from '../../src/editor/visual';
 export interface Hands {
   /** Puts `text` in place of the first `found`, as typing over a selection does. */
   type: (found: string, text: string) => void;
-  /** The same inside a raw block. `type` looks only in paragraphs. */
+  /** The same inside a raw block. `type` looks only in paragraphs and headings. */
   raw: (found: string, text: string) => void;
   /** Presses Enter just before the first `found`. */
   split: (found: string) => void;
@@ -25,12 +25,12 @@ export function edited(source: string, edit: (hands: Hands) => void, visual: Vis
   const opened = parse(source, visual);
   const tr = new Transform(opened.root);
   const { schema } = opened.root.type;
-  const find = (found: string, block = 'paragraph') => {
+  const find = (found: string, blocks = ['paragraph', 'heading']) => {
     let at = -1;
     tr.doc.descendants((node, pos, parent) => {
-      if (at === -1 && node.isText && parent!.type.name === block && node.text!.includes(found)) at = pos + node.text!.indexOf(found);
+      if (at === -1 && node.isText && blocks.includes(parent!.type.name) && node.text!.includes(found)) at = pos + node.text!.indexOf(found);
     });
-    if (at === -1) throw new Error(`not in a ${block}: ${found}`);
+    if (at === -1) throw new Error(`not in a ${blocks[0]}: ${found}`);
     return at;
   };
   const replace = (at: number, found: string, text: string) => {
@@ -40,7 +40,7 @@ export function edited(source: string, edit: (hands: Hands) => void, visual: Vis
   };
   edit({
     type: (found, text) => replace(find(found), found, text),
-    raw: (found, text) => replace(find(found, 'source'), found, text),
+    raw: (found, text) => replace(find(found, ['source']), found, text),
     split: (found) => tr.split(find(found)),
     join: (start) => tr.join(find(start) - 1),
     drop: (start) => {

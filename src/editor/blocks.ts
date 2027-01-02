@@ -1,14 +1,19 @@
 /** Finds the blocks of a document by their first and last lines. */
 
 import { explicitDirection, type Direction } from './direction';
+import { headingIn, type Heading } from './heading';
+import { readInline } from './inline';
 import type { Inside } from './inside';
 import { NOTHING, type Visual } from './visual';
 
 /**
- * `quote`, `list` and `item` hold other blocks. The rest but `paragraph` are raw blocks: shown and edited as they are written.
+ * `quote`, `list` and `item` hold other blocks. The rest but `paragraph` and `heading` are raw blocks: shown and edited as they are written.
  * `source` is anything not edited visually yet.
  */
-export type BlockKind = 'metadata' | 'code' | 'paragraph' | 'source' | 'quote' | 'list' | 'item';
+export type BlockKind = 'metadata' | 'code' | 'paragraph' | 'heading' | 'source' | 'quote' | 'list' | 'item';
+
+/** Whether a block holds text that is edited as such. */
+export const isTextKind = (kind: string | undefined): boolean => kind === 'paragraph' || kind === 'heading';
 
 /** Offsets into the whole text. The line ending after a block isn't part of it. */
 export interface Block {
@@ -18,6 +23,8 @@ export interface Block {
   unclosed?: Unclosed;
   /** For a paragraph alone in a div that only sets its direction: that direction, and where the paragraph itself is. */
   wrapped?: Wrapped;
+  /** For a heading: its level, its attributes, and where its text is. */
+  heading?: Heading;
   /** What a quote or a list item holds. */
   inside?: Inside;
   /** The items of a list. */
@@ -60,6 +67,8 @@ const VERBATIM_OPEN = /^ {0,3}(?:<(script|style|pre|textarea)\b|\\begin\{([^}]+)
 /** The line of dashes that sets a table's columns, or that frames a multiline table. */
 const TABLE_COLUMNS = /^ {0,3}-{2,}(?: +-{2,})+ *$/;
 const TABLE_FRAME = /^ {0,3}-{2,}(?: +-{2,})* *$/;
+/** The line below the head of a pipe table. Quarto 2 takes every line after it for a row, up to a blank one. */
+const TABLE_DIVIDER = /^(?=.*\|)[ \t|:-]*-[ \t|:-]*$/;
 /** A first line that starts, or may start, something other than a plain paragraph. */
 const NOT_PARAGRAPH = new RegExp(
   String.raw`^(?:[ \t>|<:]|#{1,6}(?:[ \t]|$)|${LIST_MARKER}(?:[ \t]|$)|\$\$|!\[|\{\{<|\[(?:\\.|[^\\[\]])+\]:|\\begin\{)`);
@@ -332,6 +341,40 @@ export function scan(source: string, visual: Visual = NOTHING, within?: Within):
     if (visual.has('quote') && QUOTED.test(text(i))) return within && blocks.at(-1)?.kind === 'quote' ? undefined : quote(i);
     return visual.has('list') && markerOf(text(i)) ? list(i) : undefined;
   }
+  /** The lines without a blank one between them that were looked into last, and which of them start inside a construct. */
+  let stretch = { last: -1, inside: new Set<number>() };
+  /** Whether line `i` starts inside code, math or the like that opened on a line from `first` on. */
+  function isInside(first: number, i: number): boolean {
+    if (i > stretch.last) {
+      let last = i;
+      while (!blank(last + 1) && !CODE_OPEN.test(text(last + 1))) last += 1;
+      stretch = { last, inside: new Set() };
+      let at = lines[first]!.from;
+      let line = first;
+      for (const part of readInline(source.slice(at, lines[last]!.to))) {
+        const end = at + part.source.length;
+        for (; line <= last && lines[line]!.from < end; line += 1) if (part.protected && lines[line]!.from > at) stretch.inside.add(line);
+        at = end;
+      }
+    }
+    return stretch.inside.has(i);
+  }
+  /**
+   * The heading on line `i`, if there is one that is shown as such. Quarto 2 wants no blank line around it. `first` is where
+   * the paragraph above it starts, or `i`. What starts in the heading has to end there.
+   */
+  const headingOn = (i: number, first = i): Heading | undefined => {
+    if (!visual.has('heading')) return undefined;
+    const { from } = lines[i]!;
+    const indent = /^ {0,3}(?=#)/.exec(text(i))?.[0].length;
+    if (indent === undefined || commentEnd(i) !== -1) return undefined;
+    // Below a list, one that is set in may belong to an item.
+    const above = first < i ? (opensBlock(text(first), true) ? 'source' : 'paragraph') : blocks.at(-1)?.kind;
+    if (indent && above && !isTextKind(above) && above !== 'metadata') return undefined;
+    const found = headingIn(text(i).slice(indent));
+    if (!found || isInside(first, i) || (!blank(i + 1) && isInside(first, i + 1))) return undefined;
+    return { ...found, from: from + indent + found.from, to: from + indent + found.to };
+  };
   /** Whether one may start right below a paragraph. */
   const interrupts = (i: number) => i > doubtful && i < lines.length && depth <= DEEPEST_BLOCK
     && ((visual.has('quote') && QUOTED.test(text(i))) || (visual.has('list') && ITEM_INTERRUPTS.test(text(i)) && !isRule(text(i))));
@@ -342,6 +385,11 @@ export function scan(source: string, visual: Visual = NOTHING, within?: Within):
     if (held) {
       blocks.push(held);
       while (i + 1 < lines.length && lines[i + 1]!.from < held.to) i += 1;
+      continue;
+    }
+    const heading = headingOn(i);
+    if (heading) {
+      blocks.push({ kind: 'heading', from: lines[i]!.from, to: lines[i]!.to, heading });
       continue;
     }
     state.unclosed = undefined;
@@ -356,13 +404,16 @@ export function scan(source: string, visual: Visual = NOTHING, within?: Within):
     }
     const first = i;
     let commented = false;
+    let inTable = false;
     for (;;) {
+      inTable ||= TABLE_DIVIDER.test(text(i));
       const comment = commentEnd(i);
       if (comment !== -1) {
         commented = true;
         i = comment;
       }
       if (blank(i + 1) || codeEnd(i + 1) !== -1 || DIV_OPEN.test(text(i + 1)) || interrupts(i + 1)) break;
+      if (unclosed !== 'metadata' && !inTable && headingOn(i + 1, first)) break;
       i += 1;
     }
     const run = lines.slice(first, i + 1).map((line) => line.text);
