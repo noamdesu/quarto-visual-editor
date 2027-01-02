@@ -37,16 +37,14 @@ fn stdio_session() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
+    // Absolute on every platform, and not there.
+    let missing = tmp.path().join("אין").join("quarto");
     let call = |id: u32, name: &str, args: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": args } });
     let messages = [
         json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } }),
         json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
         json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
-        call(
-            3,
-            "settings_set_quarto_path",
-            json!({ "path": "/אין/quarto" }),
-        ),
+        call(3, "settings_set_quarto_path", json!({ "path": missing })),
         call(4, "environment_check", json!({})),
         call(5, "settings_set_quarto_path", json!({ "path": "relative" })),
         json!({ "jsonrpc": "2.0", "id": 6, "method": "nope" }),
@@ -69,11 +67,11 @@ fn stdio_session() {
     assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 6);
     assert_eq!(
         replies[2]["result"]["structuredContent"]["quartoPath"],
-        "/אין/quarto"
+        json!(missing)
     );
     let report = &replies[3]["result"]["structuredContent"];
     assert_eq!(report["quarto"]["status"], "missing");
-    assert_eq!(report["quarto"]["path"], "/אין/quarto");
+    assert_eq!(report["quarto"]["path"], json!(missing));
     assert_eq!(replies[4]["result"]["isError"], true);
     assert_eq!(replies[5]["error"]["code"], -32601);
     assert_eq!(replies[6]["error"]["code"], -32700);
@@ -93,7 +91,9 @@ fn r_packages_in_a_library_set_by_renviron_are_found() {
         );
         std::fs::write(dir.join("DESCRIPTION"), description).unwrap();
     }
-    let renviron = format!("R_LIBS_USER='{}'\n", library.display());
+    // R reads a backslash there as an escape, on Windows too.
+    let library = library.to_str().unwrap().replace('\\', "/");
+    let renviron = format!("R_LIBS_USER='{library}'\n");
     std::fs::write(home.path().join(".Renviron"), renviron).unwrap();
     std::fs::write(home.path().join(".Rprofile"), "cat('welcome\\n')\n").unwrap();
 
@@ -103,6 +103,7 @@ fn r_packages_in_a_library_set_by_renviron_are_found() {
         .arg("--fonts")
         .arg(home.path())
         .env("HOME", home.path())
+        .env_remove("R_USER")
         .env_remove("R_LIBS_USER")
         .env_remove("R_ENVIRON_USER")
         .env_remove("R_PROFILE_USER")

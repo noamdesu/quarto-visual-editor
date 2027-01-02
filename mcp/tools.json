@@ -31,7 +31,7 @@
       "name": "document_open",
       "status": "available",
       "milestone": "M1",
-      "description": "Read a .qmd file: its exact text, including any byte order mark and line endings, plus the SHA-256 of its bytes and the texts of the _quarto.yml and _metadata.yml files it inherits settings from, outermost first (projectMetadata). In an editor window the path comes from the system's open dialog or, through window_ready, from the command line, or it names a file already opened in that window, to read it again.",
+      "description": "Read a .qmd file: its name without the folders, for showing (name), its exact text, including any byte order mark and line endings, plus the SHA-256 of its bytes and the texts of the _quarto.yml and _metadata.yml files it inherits settings from, outermost first (projectMetadata). In an editor window the path comes from the system's open dialog or, through window_ready, from the command line, or it names a file already opened in that window, to read it again.",
       "inputSchema": {
         "type": "object",
         "properties": { "path": { "type": "string" } },
@@ -59,7 +59,7 @@
       "name": "document_save_target",
       "status": "available",
       "milestone": "M1",
-      "description": "Say what saving a document under a new name would meet, without writing anything. Returns the path to save to, with .qmd added if it was missing (renamed), the SHA-256 of the file already there or null, and whether that is the file at current, the document's present path. Then call document_save with that path and hash. In the editor window the path comes from the system's save dialog, which asks before an existing file is chosen, but can't know about a renamed one, so the window asks about that itself.",
+      "description": "Say what saving a document under a new name would meet, without writing anything. Returns the path to save to, with .qmd added if it was missing (renamed), the name of that file without its folders, for showing (name), the SHA-256 of the file already there or null, and whether that is the file at current, the document's present path. Then call document_save with that path and hash. In the editor window the path comes from the system's save dialog, which asks before an existing file is chosen, but can't know about a renamed one, so the window asks about that itself.",
       "inputSchema": {
         "type": "object",
         "properties": { "path": { "type": "string" }, "current": { "type": ["string", "null"] } },

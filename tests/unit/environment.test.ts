@@ -41,13 +41,13 @@ group('environment messages', () => {
 
   test('Quarto not found says how to fix it and that editing still works', () => {
     const shown = text(quarto('notFound', { path: null, source: null }));
-    expect(shown).toMatch(/Quarto not found.*Distrobox.*PATH.*path below.*still edit and save/);
+    expect(shown).toMatch(/Quarto not found.*Install.*PATH.*path below.*still edit and save/);
   });
 
   test.each(['pandoc', 'typst'] as const)('a missing, old or broken %s is an error that says how to fix it', (tool) => {
     const show = (extra: object) => describe({ ...good, canRender: false, [tool]: { ...good[tool], ...extra } }).find((n) => n.level === 'error')!;
     const name = tool === 'pandoc' ? 'Pandoc' : 'Typst';
-    expect(text(show({ status: 'notFound', path: null, version: null }))).toMatch(new RegExp(`${name}.*not found.*Distrobox.*PATH.*QUARTO_${name.toUpperCase()}`));
+    expect(text(show({ status: 'notFound', path: null, version: null }))).toMatch(new RegExp(`${name}.*not found.*Install.*PATH.*QUARTO_${name.toUpperCase()}`));
     expect(text(show({ status: 'tooOld', version: '0.1' }))).toMatch(new RegExp(`0\\.1.*${good[tool].minimum} or later`));
     expect(show({ status: 'notWorking', version: null }).parts).toContainEqual({ code: good[tool].path });
   });

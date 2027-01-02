@@ -3,15 +3,15 @@
  * `.env.local` at the root, which the environment overrides. README.md lists the variables.
  */
 import { accessSync, constants, existsSync, statSync } from 'node:fs';
-import { delimiter, join, resolve } from 'node:path';
+import { delimiter, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const local = fileURLToPath(new URL('../.env.local', import.meta.url));
 if (existsSync(local)) process.loadEnvFile(local);
 
-/** The environment to run them in, with Quarto 2's Pandoc and Typst first on PATH. */
+/** The environment to run them in, with Quarto 2's Pandoc and Typst first on PATH. Windows may spell that name `Path`. */
 export const env = {
-  ...process.env,
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PATH')),
   PATH: [process.env.QVE_QUARTO_TOOLS, process.env.PATH].filter(Boolean).join(delimiter),
 };
 
@@ -30,15 +30,19 @@ function isProgram(path) {
     return false;
   }
 }
-const isFound = (command) =>
-  (command.includes('/') ? [resolve(command)] : env.PATH.split(delimiter).map((folder) => join(folder, command))).some(isProgram);
+/** The full path of a program, given by its name on PATH or by a path. On Windows `.exe` may be left out. */
+function find(command) {
+  const places = command.includes('/') || command.includes(sep) ? [resolve(command)] : env.PATH.split(delimiter).map((folder) => join(folder, command));
+  return places.flatMap((place) => (process.platform === 'win32' && !/\.exe$/i.test(place) ? [`${place}.exe`] : [place])).find(isProgram);
+}
 
-/** The command for each program named. Throws, saying what to set, when one is missing. */
+/** The full path of each program named. Throws, saying what to set, when one is missing. */
 export function programs(...names) {
-  const missing = names.filter((name) => !isFound(PROGRAMS[name].command));
+  const found = Object.fromEntries(names.map((name) => [name, find(PROGRAMS[name].command)]));
+  const missing = names.filter((name) => !found[name]);
   if (missing.length) {
     throw new Error(`Missing: ${missing.map((name) => `${PROGRAMS[name].command} (set ${PROGRAMS[name].set})`).join('; ')}. `
       + 'Put it on PATH, or set it in .env.local. See "Set up" in README.md.');
   }
-  return Object.fromEntries(names.map((name) => [name, PROGRAMS[name].command]));
+  return found;
 }

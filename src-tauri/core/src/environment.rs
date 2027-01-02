@@ -125,7 +125,7 @@ fn check_r(host: &Host, timeout: Duration) -> R {
     let lines: Vec<String> = process::run(
         &path,
         &["-e", SCRIPT],
-        Path::new(process::PROBE_DIRECTORY),
+        &process::neutral_directory(),
         timeout,
     )
     .ok()

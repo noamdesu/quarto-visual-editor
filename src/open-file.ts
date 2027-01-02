@@ -1,10 +1,11 @@
 import type { Editor } from '@tiptap/core';
 import { serialize, type QmdDocument } from './editor/document';
+import type { Place } from './ipc';
 
 /** The document in the window. */
 export interface OpenFile {
   /** Null until a new document is first saved. */
-  path: string | null;
+  place: Place | null;
   hash: string | null;
   /** What the file holds now, or what a new document started as. */
   saved: string;

@@ -31,14 +31,15 @@ fn file(dir: &TempDir, name: &str, bytes: &[u8]) -> PathBuf {
 #[test]
 fn opening_returns_the_exact_text_and_its_sha256() {
     let dir = TempDir::new().unwrap();
-    for name in ["מחקר/פרק א.qmd", "بحث/فصل١.qmd"] {
+    for (folder, name) in [("מחקר", "פרק א.qmd"), ("بحث", "فصل١.qmd")] {
         let path = file(
             &dir,
-            name,
+            &format!("{folder}/{name}"),
             "\u{feff}abc\r\nשָׁלוֹם مرحبًا \u{200f}\t \r\n".as_bytes(),
         );
         let opened = call("document_open", json!({ "path": path })).unwrap();
         assert_eq!(opened["path"], json!(path));
+        assert_eq!(opened["name"], name);
         assert_eq!(opened["text"], "\u{feff}abc\r\nשָׁלוֹם مرحبًا \u{200f}\t \r\n");
     }
     // The published SHA-256 test vector for "abc".
@@ -177,7 +178,7 @@ fn only_absolute_qmd_text_files_are_touched() {
 
 #[cfg(unix)]
 #[test]
-fn saving_keeps_permissions_and_links_and_respects_read_only() {
+fn saving_keeps_permissions_and_links() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     for name in ["פרק.qmd", "فصل.qmd"] {
         let dir = TempDir::new().unwrap();
@@ -191,14 +192,28 @@ fn saving_keeps_permissions_and_links_and_respects_read_only() {
         let mode = || path.metadata().unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(), 0o640);
 
-        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o440)).unwrap();
-        save(&path, &json!("newer"), &open(&path)["hash"]).unwrap_err();
-        assert_eq!(std::fs::read(&path).unwrap(), b"new");
-
         // A link to a file that is gone stays a link.
         std::fs::remove_file(&path).unwrap();
         save(&link, &json!("new"), &Value::Null).unwrap_err();
         assert!(link.is_symlink());
+    }
+}
+
+#[test]
+fn saving_respects_read_only() {
+    for name in ["פרק.qmd", "فصل.qmd"] {
+        let dir = TempDir::new().unwrap();
+        let path = file(&dir, name, b"old");
+        let writable = path.metadata().unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).unwrap();
+        save(&path, &json!("new"), &open(&path)["hash"]).unwrap_err();
+        assert_eq!(std::fs::read(&path).unwrap(), b"old");
+        assert_eq!(names(dir.path()), [name], "no temporary file is left");
+        std::fs::set_permissions(&path, writable).unwrap();
+        save(&path, &json!("new"), &open(&path)["hash"]).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
     }
 }
 
@@ -266,11 +281,14 @@ fn a_command_line_path_starts_from_the_folder_the_app_was_started_in() {
         assert_eq!(open(&up)["path"], json!(up));
         assert_eq!(open(&up)["projectMetadata"], json!([]));
         assert!(!up.to_str().unwrap().contains(".."), "{up:?}");
+        // The long form that Windows gives for a canonical path is no path to show.
+        assert!(!up.to_str().unwrap().starts_with(r"\\?\"), "{up:?}");
 
         // A missing file keeps its full path, for the message.
         let missing = resolve(dir.path(), &format!("אין/../{name}")).unwrap();
         let error = call("document_open", json!({ "path": missing })).unwrap_err();
-        assert!(error.contains(name) && error.starts_with('/'), "{error}");
+        let shown = error.starts_with(dir.path().to_str().unwrap());
+        assert!(error.contains(name) && shown, "{error}");
     }
 }
 
@@ -328,7 +346,7 @@ fn a_save_target_says_what_is_there_and_touches_nothing() {
     for name in ["פרק א", "فصل١"] {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join(format!("{name}.qmd"));
-        let answer = |hash: Value, renamed: bool, current: bool| json!({ "path": path, "hash": hash, "renamed": renamed, "isCurrent": current });
+        let answer = |hash: Value, renamed: bool, current: bool| json!({ "path": path, "name": format!("{name}.qmd"), "hash": hash, "renamed": renamed, "isCurrent": current });
         assert_eq!(
             target(&path, None).unwrap(),
             answer(Value::Null, false, false)
@@ -359,15 +377,21 @@ fn a_save_target_says_what_is_there_and_touches_nothing() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_save_target_knows_the_open_file_by_any_name_and_refuses_a_folder() {
     let dir = TempDir::new().unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
     for name in ["פרק.qmd", "فصل.qmd"] {
         let path = file(&dir, name, b"x");
-        let link = dir.path().join(format!("link-{name}"));
-        std::os::unix::fs::symlink(&path, &link).unwrap();
-        assert_eq!(target(&link, Some(&path)).unwrap()["isCurrent"], true);
+        let around = dir.path().join("sub").join("..").join(name);
+        assert_eq!(target(&around, Some(&path)).unwrap()["isCurrent"], true);
+        // On Windows, making a link needs a right that most users don't have.
+        #[cfg(unix)]
+        {
+            let link = dir.path().join(format!("link-{name}"));
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert_eq!(target(&link, Some(&path)).unwrap()["isCurrent"], true);
+        }
         let copy = file(&dir, &format!("copy-{name}"), b"x");
         assert_eq!(target(&copy, Some(&path)).unwrap()["isCurrent"], false);
         let folder = dir.path().join(format!("folder-{name}"));

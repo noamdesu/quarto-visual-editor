@@ -1,6 +1,7 @@
 // Fails on any npm package or Rust crate that can't be used under permissive terms.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 const PERMISSIVE = new Set([
   'MIT', 'MIT-0', 'Apache-2.0', 'Apache-2.0 WITH LLVM-exception', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'ISC',
@@ -52,7 +53,8 @@ function cargo() {
     .map((p) => ({ name: `crate ${p.name}@${p.version}`, license: p.license ?? 'UNKNOWN' }));
 }
 
-if (import.meta.main) {
+// Node 22 may not know `import.meta.main`, and the scan would then pass without looking at anything.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const all = [...npm(), ...cargo()].map((p) => ({ ...p, rating: rate(p.license) }));
   const list = (rating) => all.filter((p) => p.rating === rating).map((p) => `  ${p.name}: ${p.license}`);
   console.log(`${all.length} packages scanned, ${list(0).length} permissive`);

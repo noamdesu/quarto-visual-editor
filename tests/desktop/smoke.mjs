@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { env, programs } from '../../tools/toolchain.mjs';
+import { programs } from '../../tools/toolchain.mjs';
 
 const found = programs('quarto', 'pandoc', 'typst', 'tauriDriver');
 const APP = resolve('target/debug/quarto-visual-editor');
@@ -25,12 +25,11 @@ const beside = join(tools, 'beside');
 mkdirSync(beside);
 const quarto = join(tools, 'q2');
 // The real programs, reached through a folder with Hebrew and Arabic in its name.
-const real = (name) => realpathSync(execFileSync('which', [name], { encoding: 'utf8', env }).trim());
-symlinkSync(real(found.quarto), quarto);
-for (const name of [found.pandoc, found.typst]) symlinkSync(real(name), join(beside, name));
+symlinkSync(realpathSync(found.quarto), quarto);
+for (const name of ['pandoc', 'typst']) symlinkSync(realpathSync(found[name]), join(beside, name));
 
 const choice = join(home, 'choice');
-const driver = spawn('xvfb-run', ['-a', real(found.tauriDriver), '--port', `${PORT}`], {
+const driver = spawn('xvfb-run', ['-a', realpathSync(found.tauriDriver), '--port', `${PORT}`], {
   // A private config folder, a PATH with Pandoc and Typst but no Quarto, and X11 only: on a Wayland desktop
   // the window would otherwise open there instead of on the virtual display.
   env: {

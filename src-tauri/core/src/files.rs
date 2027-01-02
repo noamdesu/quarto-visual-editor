@@ -1,6 +1,6 @@
 //! Replacing a file so that a failure at any point leaves the previous one intact.
 
-use std::fs::{File, OpenOptions, Permissions};
+use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -46,7 +46,7 @@ pub fn replace(
     let mut temp = tempfile::Builder::new();
     temp.prefix(".qve-");
     #[cfg(unix)]
-    let shared: Permissions = std::os::unix::fs::PermissionsExt::from_mode(0o666);
+    let shared: std::fs::Permissions = std::os::unix::fs::PermissionsExt::from_mode(0o666);
     #[cfg(unix)]
     temp.permissions(shared); // The umask narrows this, as for any new file.
     let mut temp = temp.tempfile_in(dir)?;
@@ -61,7 +61,9 @@ pub fn replace(
     // Where files can't be exchanged, this still keeps two windows, or two copies of the app, from replacing
     // each other's version. A file system without locks is no reason to refuse to save.
     #[cfg(unix)]
-    let folder = File::open(dir).inspect(|d| drop(d.lock()));
+    let folder = std::fs::File::open(dir).inspect(|d| drop(d.lock()));
+    #[cfg(windows)]
+    let _turn = Turn::take(target);
     check(target)?;
     if existing.is_none() {
         temp.persist_noclobber(target)?;
@@ -75,6 +77,43 @@ pub fn replace(
     #[cfg(unix)]
     let _ = folder.and_then(|d| d.sync_all());
     Ok(())
+}
+
+/// Windows can't lock a folder, so each file has a mutex that every copy of the app knows by the same name.
+#[cfg(windows)]
+struct Turn(std::os::windows::io::OwnedHandle);
+
+#[cfg(windows)]
+impl Turn {
+    /// Waits for the file's mutex. It also comes free when the program that holds it ends.
+    fn take(target: &Path) -> Option<Self> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::System::Threading::{CreateMutexW, INFINITE, WaitForSingleObject};
+        let mut hasher = DefaultHasher::new();
+        target.hash(&mut hasher);
+        let name = format!("Local\\quarto-visual-editor-{:x}\0", hasher.finish());
+        let name: Vec<u16> = name.encode_utf16().collect();
+        // SAFETY: the name ends in a null and outlives the call. The handle is checked, and nothing else owns it.
+        unsafe {
+            let mutex = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            if mutex.is_null() {
+                return None;
+            }
+            let mutex = OwnedHandle::from_raw_handle(mutex);
+            WaitForSingleObject(mutex.as_raw_handle(), INFINITE);
+            Some(Self(mutex))
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Turn {
+    fn drop(&mut self) {
+        use std::os::windows::io::AsRawHandle;
+        // SAFETY: the handle is open, and this thread has waited for the mutex.
+        unsafe { windows_sys::Win32::System::Threading::ReleaseMutex(self.0.as_raw_handle()) };
+    }
 }
 
 /// Exchanges the two files in one step, so that whatever another program wrote until then

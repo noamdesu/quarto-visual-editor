@@ -18,7 +18,7 @@ function quarto({ quarto: q }: Environment): Notice {
     case 'ok':
       return { level: 'ok', parts: ['Quarto ', { code: q.version ?? '' }, ' at ', path] };
     case 'notFound':
-      return error('Quarto not found. Install Quarto 2 inside the Distrobox container and add ', { code: 'q2' }, ' to PATH, or set its path below. You can still edit and save.');
+      return error('Quarto not found. Install Quarto 2 and add ', { code: 'q2' }, ' to PATH, or set its path below. You can still edit and save.');
     case 'missing':
       return error('There is no file at the configured Quarto path ', path, '.');
     case 'notExecutable':
@@ -39,7 +39,7 @@ function quarto({ quarto: q }: Environment): Notice {
 /** Quarto 2 doesn't ship Pandoc or Typst; they are installed beside it. */
 function tool(name: 'Pandoc' | 'Typst', t: Tool): Notice {
   const path = { code: t.path ?? '' };
-  const fix: Part[] = [' Install ', { code: t.minimum }, ' or later inside the Distrobox container and add it to PATH, or set ', { code: `QUARTO_${name.toUpperCase()}` }, '. PDFs cannot be rendered until then.'];
+  const fix: Part[] = [' Install ', { code: t.minimum }, ' or later and add it to PATH, or set ', { code: `QUARTO_${name.toUpperCase()}` }, '. PDFs cannot be rendered until then.'];
   switch (t.status) {
     case 'ok':
       return { level: 'ok', parts: [`${name} `, { code: t.version ?? '' }, ' at ', path] };

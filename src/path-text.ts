@@ -12,6 +12,7 @@ export function pathText(text: string): HTMLElement {
   const whole = isolate('');
   whole.className = 'code';
   whole.dir = 'ltr';
-  whole.append(...text.split('/').flatMap((name, i) => (i === 0 ? named(name) : ['/', ...named(name)])));
+  // Windows separates folders with a backslash. The separators are kept as they are.
+  whole.append(...text.split(/([\\/])/).flatMap((part, i) => (i % 2 ? [part] : named(part))));
   return whole;
 }
