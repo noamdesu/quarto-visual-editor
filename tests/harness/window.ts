@@ -35,7 +35,7 @@ export async function start(page: Page, opens: unknown[], saves: unknown[] = [],
 export const calls = (page: Page): Promise<Call[]> => page.evaluate(() => (window as any).calls);
 
 /** A key press as the browser reports it under another keyboard layout. */
-export const press = (page: Page, code: string, key: string, more: Pick<KeyboardEventInit, 'ctrlKey' | 'metaKey' | 'shiftKey' | 'repeat' | 'isComposing'> = {}) =>
+export const press = (page: Page, code: string, key: string, more: Pick<KeyboardEventInit, 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'modifierAltGraph' | 'repeat' | 'isComposing'> = {}) =>
   page.evaluate(([code, key, more]) => {
     const event = new KeyboardEvent('keydown', { code, key, ctrlKey: true, bubbles: true, cancelable: true, ...more });
     (document.activeElement ?? document.body).dispatchEvent(event);

@@ -1,9 +1,11 @@
 /** What the keyboard and the clipboard may do to a document. */
 import { Extension, type Editor } from '@tiptap/core';
 import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { isHistoryTransaction } from '@tiptap/pm/history';
+import { closeHistory, isHistoryTransaction } from '@tiptap/pm/history';
 import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
-import { isRaw } from './document';
+import { isRaw, isText } from './document';
+import { nameOf, withoutName } from './heading';
+import { joinLines, setLevelAt } from './style';
 
 const sources = (doc: ProseMirrorNode) => doc.children.filter(isRaw);
 
@@ -33,17 +35,49 @@ function stepOver({ state, view }: Editor, side: 'before' | 'after'): boolean {
   return true;
 }
 
+/** At the start of a heading, makes it a paragraph. */
+function endHeading({ state, view }: Editor): boolean {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parentOffset || $from.parent.type.name !== 'heading') return false;
+  const tr = closeHistory(state.tr);
+  setLevelAt(tr, $from.before(), 0);
+  view.dispatch(tr.scrollIntoView());
+  // What comes next is a step of its own.
+  view.dispatch(closeHistory(view.state.tr));
+  return true;
+}
+
+/** Divides a heading. At its end a paragraph starts, which follows its own text, whatever direction the heading was given. */
+function splitHeading(editor: Editor): boolean {
+  const { state, view } = editor;
+  const tr = state.tr.deleteSelection();
+  const { $from } = tr.selection;
+  const { type, attrs, content } = $from.parent;
+  if (type.name !== 'heading') return false;
+  // An empty heading isn't saved, so nobody needs another one below it.
+  if (!content.size && !tr.docChanged) return endHeading(editor);
+  if (!$from.parentOffset) return false;
+  // The attributes belong to one heading, not to both halves of it.
+  const after = $from.parentOffset < content.size ? { type, attrs: { ...attrs, attributes: '' } } : { type: state.schema.nodes.paragraph! };
+  view.dispatch(tr.split($from.pos, 1, [after]).scrollIntoView());
+  return true;
+}
+
+/** The names of the headings that have text. One whose text was cut gives its name up to where that is pasted. */
+const namesIn = (doc: ProseMirrorNode) => new Set(doc.children.flatMap((node) => (node.childCount ? nameOf(node.attrs.attributes as string | undefined) ?? [] : [])));
+
 export const editing = Extension.create({
   name: 'editing',
   // Before Tiptap's own keys.
   priority: 1000,
 
   addKeyboardShortcuts() {
-    const before = () => selectConstruct(this.editor, 'before') || stepOver(this.editor, 'before');
+    const before = () => selectConstruct(this.editor, 'before') || endHeading(this.editor) || stepOver(this.editor, 'before');
     const after = () => selectConstruct(this.editor, 'after') || stepOver(this.editor, 'after');
     return {
       Backspace: before, 'Mod-Backspace': before, 'Shift-Backspace': before,
       Delete: after, 'Mod-Delete': after,
+      Enter: () => splitHeading(this.editor),
       // A raw block takes any line. Line breaks inside a paragraph aren't written yet. Doing nothing beats showing one that isn't saved.
       'Shift-Enter': () => this.editor.commands.newlineInCode() || true,
     };
@@ -60,7 +94,34 @@ export const editing = Extension.create({
       if (isFrontMatter(after[0]) && after[0] === transaction.doc.firstChild && !isFrontMatter(before[0])) after.shift();
       return before.length === after.length && before.every((node, i) => node.attrs.kind === after[i]!.attrs.kind);
     },
+    // However line breaks come into a heading, it stays on one line. An empty one keeps no name that another has.
+    appendTransaction(transactions, _, { doc, tr }) {
+      if (!transactions.some(({ docChanged }) => docChanged) || transactions.some(isHistoryTransaction)) return null;
+      const places: number[] = [];
+      doc.descendants((node, at) => {
+        if (node.type.name === 'heading') places.push(at);
+        return !isText(node);
+      });
+      const names = namesIn(doc);
+      for (const at of places.reverse()) {
+        joinLines(tr, at);
+        const { childCount, attrs } = doc.nodeAt(at)!;
+        const attributes = attrs.attributes as string;
+        if (!childCount && names.has(nameOf(attributes) ?? '')) tr.setNodeAttribute(at, 'attributes', withoutName(attributes));
+      }
+      return tr.docChanged ? tr : null;
+    },
     props: {
+      // The name of a heading, which links lead to, belongs to one. What was cut or dragged takes it along.
+      transformPasted(slice, { state, dragging }) {
+        if (dragging?.move) return slice;
+        const taken = namesIn(state.doc);
+        const free = (node: ProseMirrorNode) => {
+          const name = nameOf(node.attrs.attributes as string | undefined);
+          return name && taken.has(name) ? node.type.create({ ...node.attrs, attributes: withoutName(node.attrs.attributes as string) }, node.content, node.marks) : node;
+        };
+        return new Slice(Fragment.from(slice.content.content.map(free)), slice.openStart, slice.openEnd);
+      },
       // Blank lines part paragraphs. A single line break stays inside one.
       clipboardTextParser(text, _context, _plain, { state: { schema } }) {
         const paragraphs = text.replace(/\r\n?/g, '\n').split(/\n(?:[ \t]*\n)+/)

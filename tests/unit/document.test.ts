@@ -43,11 +43,14 @@ describe('the corpus', () => {
     let rest = '';
     let at = 0;
     const { blocks, root } = parse(text);
-    blocks.forEach(({ kind, from, to }, i) => {
+    blocks.forEach(({ kind, from, to, heading }, i) => {
       expect(from).toBeGreaterThanOrEqual(at);
       const source = text.slice(from, to);
       if (kind === 'paragraph') expect(readInline(source).map((part) => part.source).join('')).toBe(source);
-      else expect([root.child(i).attrs.kind, root.child(i).textContent]).toEqual([kind, source.replace(/\r\n?/g, '\n')]);
+      else if (heading) {
+        expect([root.child(i).type.name, root.child(i).attrs.level]).toEqual(['heading', /^#+/.exec(source)![0].length]);
+        expect(readInline(text.slice(heading.from, heading.to)).map((part) => part.source).join('')).toBe(text.slice(heading.from, heading.to));
+      } else expect([root.child(i).attrs.kind, root.child(i).textContent]).toEqual([kind, source.replace(/\r\n?/g, '\n')]);
       rest += text.slice(at, from);
       at = to;
     });
@@ -135,8 +138,8 @@ describe('blocks', () => {
   });
 
   test.each([
-    '# כותרת', '> ציטוט', '| עמודה |', '* a', '+ a', '-', '3. a', '(a) x', '#. x', '(@ex) x', '    indented', '\tindented', ' x',
-    '$$\nx\n$$', '<div>', 'א\n# כותרת', 'سطر\n- بند', 'שורה\n> ציטוט', 'א\n1. ב', '![x](y.png)', '{{< pagebreak >}}', '[^1]: הערה', '[ref]: x', ': caption', '***', '+--+', 'Setext\n===', 'שם | عدد\n---|---', 'מונח\n: הגדרה', '\\begin{x}',
+    '> ציטוט', '| עמודה |', '* a', '+ a', '-', '3. a', '(a) x', '#. x', '(@ex) x', '    indented', '\tindented', ' x',
+    '$$\nx\n$$', '<div>', 'سطر\n- بند', 'שורה\n> ציטוט', 'א\n1. ב', '![x](y.png)', '{{< pagebreak >}}', '[^1]: הערה', '[ref]: x', ': caption', '***', '+--+', 'Setext\n===', 'שם | عدد\n---|---', 'מונח\n: הגדרה', '\\begin{x}',
   ])('is kept as source: %j', (text) => expect(blocks(text)).toEqual([['source', text]]));
 
   test.each(['C# and snake_case', '2024 — שלום', '2024 — مرحبا', '-5 degrees', '#hashtag', '*נטוי* start', '[@smith2020] אומר', '@said1978 يقول', '$x$ is', '[text](url) x', '3.5 grams'])(

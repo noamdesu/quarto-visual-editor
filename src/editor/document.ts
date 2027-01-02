@@ -5,6 +5,8 @@
 import { getSchema, Mark, Node, type Extensions } from '@tiptap/core';
 import type { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
 import { scan, shownSource, type Block, type BlockKind } from './blocks';
+import { explicitDirection } from './direction';
+import { isAttributes } from './heading';
 import { constructDirection, readInline, type MarkName, type Part } from './inline';
 import { VISUAL, type Visual } from './visual';
 
@@ -28,7 +30,14 @@ const direction: Partial<Record<BlockKind, string>> = {
 /** How new formatting is written. */
 const DELIMITERS: Record<MarkName, string> = { strong: '**', emphasis: '*', strikeout: '~~', superscript: '^', subscript: '~' };
 
-const BLOCKS = '(paragraph | source | quote | list)*';
+/** Set by hand or by the file. Null follows the text. A pasted page's own directions aren't the writer's choice. */
+const DIRECTION = {
+  default: null,
+  parseHTML: (element: HTMLElement) => /^(?:rtl|ltr)$/.exec(element.getAttribute('data-direction') ?? '')?.[0] ?? null,
+  renderHTML: ({ direction }: Record<string, unknown>) => (direction ? { 'data-direction': direction, dir: direction } : {}),
+};
+
+const BLOCKS = '(paragraph | heading | source | quote | list)*';
 
 export const extensions: Extensions = [
   Node.create({ name: 'doc', topNode: true, content: BLOCKS }),
@@ -38,18 +47,33 @@ export const extensions: Extensions = [
     content: '(text | protected)*',
     marks: '_',
     whitespace: 'pre',
-    // Set by hand or by the file. Null follows the text. A pasted page's own directions aren't the user's choice.
-    addAttributes: () => ({
-      direction: {
-        default: null,
-        parseHTML: (element) => /^(?:rtl|ltr)$/.exec(element.getAttribute('data-direction') ?? '')?.[0] ?? null,
-        renderHTML: ({ direction }) => (direction ? { 'data-direction': direction as string, dir: direction as string } : {}),
-      },
-    }),
+    addAttributes: () => ({ direction: DIRECTION }),
     // Raw blocks are copied as `pre`, and pasted into prose as text with its line breaks.
     parseHTML: () => [{ tag: 'p' }, { tag: 'pre', preserveWhitespace: 'full' }],
     // `directions` puts the real direction in place of `auto`, which is for text copied elsewhere.
     renderHTML: ({ HTMLAttributes }) => ['p', { 'data-kind': 'paragraph', dir: 'auto', ...HTMLAttributes }, 0],
+  }),
+  Node.create({
+    name: 'heading',
+    content: '(text | protected)*',
+    marks: '_',
+    whitespace: 'pre',
+    // Pasted over an empty paragraph, it stays a heading.
+    defining: true,
+    addAttributes: () => ({
+      level: { default: 1, rendered: false },
+      direction: DIRECTION,
+      // As in the file, a direction included. `direction` is the one that counts.
+      attributes: {
+        default: '',
+        rendered: false,
+        parseHTML: (element) => [element.getAttribute('data-attributes') ?? ''].find(isAttributes) ?? '',
+      },
+    }),
+    parseHTML: () => [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
+    // Not an `h1`: after any block but a `p`, WebKitGTK gives screen readers lines that are off by a character.
+    renderHTML: ({ node, HTMLAttributes }) =>
+      ['p', { 'data-kind': 'heading', role: 'heading', 'aria-level': node.attrs.level as number, dir: 'auto', ...HTMLAttributes }, 0],
   }),
   // A construct inside a paragraph that isn't edited visually yet. It moves and goes as one piece.
   Node.create({
@@ -101,6 +125,8 @@ export const extensions: Extensions = [
     })),
 ];
 
+/** Whether a block holds text that is edited as such: a paragraph or a heading. */
+export const isText = (node: ProseMirrorNode | null | undefined): boolean => node?.type.name === 'paragraph' || node?.type.name === 'heading';
 export const isRaw = (node: ProseMirrorNode | null | undefined): boolean => node?.type.name === 'source';
 
 const schema = getSchema(extensions);
@@ -120,10 +146,14 @@ function nodesOf(source: string, blocks: readonly Block[], visual: Visual): Pros
   return nodes;
 }
 
-function nodeOf(source: string, { kind, from, to, wrapped, inside, items }: Block, visual: Visual): ProseMirrorNode {
+function nodeOf(source: string, { kind, from, to, wrapped, heading, inside, items }: Block, visual: Visual): ProseMirrorNode {
   const text = source.slice(from, to);
   if (kind === 'paragraph') {
     return schema.node('paragraph', { direction: wrapped?.direction ?? null }, inlineNodes(schema, wrapped ? source.slice(wrapped.from, wrapped.to) : text, visual));
+  }
+  if (heading) {
+    const { level, attributes } = heading;
+    return schema.node('heading', { level, attributes, direction: explicitDirection(attributes) }, inlineNodes(schema, source.slice(heading.from, heading.to), visual));
   }
   if (inside) return schema.node(kind, null, nodesOf(inside.source, inside.blocks, visual));
   if (items) {

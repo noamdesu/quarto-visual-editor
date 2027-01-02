@@ -98,26 +98,24 @@ for (const [language, script, word, height] of [['Hebrew', 'he', 'שלום', 1.7
   test(`explicit directions in raw blocks win over their text, in every quoting style: ${language}`, async ({ page }) => {
     await show(page, [
       "::: {dir='rtl'}", 'English inside.', '', '- 12', '', ':::: {.a dir=ltr lang="en"}', `${word}.`, '::::', '', 'After.', `$x$ {#eq-a}`, ':::', '',
-      `## ${word} {dir=ltr}`, '', '## English {#a dir="rtl"}', '', `## 12 {#sec-a} ${word}`, '', `- ${word}`, 'a. 12', `[^note]: ${word}`, `a. ${word}`, '',
+      '::: {.b}', `## ${word} {dir=ltr}`, '', '## English {#a dir="rtl"}', ':::', '', `## 12 {#sec-a} ${word}`, '', `- ${word}`, 'a. 12', `[^note]: ${word}`, `a. ${word}`, '',
     ].join('\n'));
     expect(await sides(page)).toEqual([
       ["::: {dir='rtl'}", 'ltr'], ['English inside.', 'rtl'], ['- 12', 'rtl'], [':::: {.a dir=ltr lang="en"}', 'ltr'], [`${word}.`, 'ltr'], ['::::', 'ltr'],
       ['After.', 'rtl'], ['$x$ {#eq-a}', 'rtl'], [':::', 'ltr'],
     ]);
-    expect(await sides(page, 1)).toEqual([[`## ${word} {dir=ltr}`, 'ltr']]);
-    expect(await sides(page, 2)).toEqual([['## English {#a dir="rtl"}', 'rtl']]);
-    expect(await sides(page, 4)).toEqual([[`- ${word}`, 'rtl'], ['a. 12', 'ltr'], [`[^note]: ${word}`, 'rtl'], [`a. ${word}`, 'rtl']]);
+    expect((await sides(page, 1)).slice(1, 3)).toEqual([[`## ${word} {dir=ltr}`, 'ltr'], ['## English {#a dir="rtl"}', 'rtl']]);
+    expect(await sides(page, 3)).toEqual([[`- ${word}`, 'rtl'], ['a. 12', 'ltr'], [`[^note]: ${word}`, 'rtl'], [`a. ${word}`, 'rtl']]);
   });
 
   test(`attributes, spans and task boxes in raw blocks are read for what they are: ${language}`, async ({ page }) => {
     await show(page, [
-      `::: {.callout-note title="${word} 1: x" dir="rtl"}`, 'English inside.', ':::', '', `## ${word} [English]{dir=ltr}`, '', `## English [${word}]{dir="rtl"}`, '',
+      `::: {.callout-note title="${word} 1: x" dir="rtl"}`, 'English inside.', ':::', '', '::: {.b}', `## ${word} [English]{dir=ltr}`, '', `## English [${word}]{dir="rtl"}`, ':::', '',
       `- [x] ${word}`, `- [X] ${word} [Smith!]{dir='ltr'} ${word}`, `- ^[@said1978 ${word}] ${word}`, '',
     ].join('\n'));
     expect((await sides(page)).map(([, side]) => side)).toEqual(['ltr', 'rtl', 'ltr']);
-    expect((await sides(page, 1))[0]![1]).toBe('rtl');
-    expect((await sides(page, 2))[0]![1]).toBe('ltr');
-    expect((await sides(page, 3)).map(([, side]) => side)).toEqual(['rtl', 'rtl', 'rtl']);
+    expect((await sides(page, 1)).slice(1, 3).map(([, side]) => side)).toEqual(['rtl', 'ltr']);
+    expect((await sides(page, 2)).map(([, side]) => side)).toEqual(['rtl', 'rtl', 'rtl']);
     await expect(canvas(page).locator('[data-raw] bdi', { hasText: '[Smith!]' })).toHaveCSS('direction', 'ltr');
   });
 

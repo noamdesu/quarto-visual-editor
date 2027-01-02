@@ -1,6 +1,6 @@
-/** How raw blocks are marked. */
+/** How raw blocks are marked, and how blocks are copied. */
 import { Extension } from '@tiptap/core';
-import { DOMSerializer, type Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { DOMSerializer, type DOMOutputSpec, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { BlockKind } from './blocks';
@@ -30,9 +30,12 @@ function decorate(doc: ProseMirrorNode): DecorationSet {
 export const rawBlocks = Extension.create({
   name: 'rawBlocks',
   addProseMirrorPlugins() {
-    // Copied as `pre`, so that its line breaks survive in other apps.
+    // Raw blocks are copied as `pre`, so that their line breaks survive in other apps, and headings as what other apps call one.
     const { nodes, marks } = DOMSerializer.fromSchema(this.editor.schema);
-    const clipboardSerializer = new DOMSerializer({ ...nodes, source: () => ['pre', 0] }, marks);
+    const heading = ({ attrs }: ProseMirrorNode): DOMOutputSpec => [`h${attrs.level}`, {
+      dir: attrs.direction ?? 'auto', 'data-direction': attrs.direction, 'data-attributes': attrs.attributes || null,
+    }, 0];
+    const clipboardSerializer = new DOMSerializer({ ...nodes, source: () => ['pre', 0], heading }, marks);
     return [decorationsFrom('raw', decorate), new Plugin({ props: { clipboardSerializer } })];
   },
 });

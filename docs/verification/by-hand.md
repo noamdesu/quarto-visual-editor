@@ -12,3 +12,4 @@
 8. With the Hebrew or Arabic layout on, use New, Save, Undo, Left-to-right (on macOS Terminal wants Cmd+Shift+A too) and Quit from the keyboard, and look through the menus.
 9. Press F5 and Ctrl+R (Cmd+R), zoom with Ctrl and + or the wheel (Cmd and +), pinch on a touchpad, and drop a file on the window. Nothing happens. Above all on Windows: the test's keys don't reach WebView2's own shortcuts.
 10. On macOS, with unsaved changes in two windows, choose Quit in the Dock, and cancel in the second. Both are still open. Then minimise every window: New Window in the menu still works.
+11. Make a paragraph a heading from the list in the toolbar, with the mouse and with the arrow keys, from the menu, and with Ctrl (Cmd)+Alt+1, 2 and 0. Then, with a French or German layout on, type `@` or `}` with AltGr: it is typed, and the style stays. With a screen reader, moving into a heading says its level.

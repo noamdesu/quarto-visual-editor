@@ -4,6 +4,7 @@ import { expect } from 'vitest';
 import { parse, serialize } from '../../src/editor/document';
 import { undoHistory } from '../../src/editor/history';
 import { setDirection } from '../../src/editor/override';
+import { setLevel } from '../../src/editor/style';
 import type { BlockDirection } from '../../src/editor/direction';
 
 export function opened(source: string) {
@@ -41,6 +42,14 @@ export function opened(source: string) {
     /** Sets the direction of what is selected. */
     set(direction: BlockDirection) {
       const result = setDirection(state, file, direction);
+      expect(typeof result, String(result)).toBe('object');
+      state = state.apply(result as Exclude<typeof result, string>);
+      state.doc.check();
+      return hands;
+    },
+    /** Makes what is selected a heading of a level, or with 0 a paragraph. */
+    style(level: number) {
+      const result = setLevel(state, level);
       expect(typeof result, String(result)).toBe('object');
       state = state.apply(result as Exclude<typeof result, string>);
       state.doc.check();

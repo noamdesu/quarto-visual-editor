@@ -111,6 +111,12 @@ const parts = {
         await choose('File', 'Save');
         await until('the menu to save', async () => (await text('#message')) === 'Saved');
         assert.equal(readFileSync(one.path, 'utf8'), one.edited);
+        const styled = (level) => until(`level ${level}`, async () => (await js(`return document.querySelector('.ProseMirror > :not([data-kind=metadata])').ariaLevel`)) === level);
+        for (const [title, level] of [['Heading 1', '1'], ['Heading 6', '6'], ['Normal Text', null]]) {
+          await choose('Format', 'Style', title);
+          await styled(level);
+        }
+        assert.equal(await js('return document.querySelector("#unsaved").hidden'), true);
         // A file that wasn't opened here stays out of reach, and so does the other window's.
         for (const path of [untouched, ...files.filter((path) => path !== one.path)]) {
           for (const [command, args] of [['document_open', { path }], ['document_save', { path, text: 'x', expectedHash: '' }]]) {

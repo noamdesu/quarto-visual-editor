@@ -105,9 +105,10 @@ try {
       }
       assert.equal(readdirSync(documents).length, readdirSync('fixtures/corpus').length, 'a temporary file was left behind');
     }
-    // Real typing: one word in the first paragraph, or in a raw block, changes one line on disk.
+    // Real typing: one word in the first paragraph, in a heading or in a raw block, changes one line on disk.
     for (const [name, word, typed, block = 'p[data-kind=paragraph]'] of [
       ['fidelity-he.qmd', 'הראשונה', ' מאוד'], ['fidelity-ar.qmd', 'الأولى', ' جدا'], ['crlf-ar.qmd', 'واحدة', ' فقط'],
+      ['crlf-he.qmd', 'כותרת', ' *א*', 'p[data-kind=heading]'], ['crlf-ar.qmd', 'عنوان', ' *ب*', 'p[data-kind=heading]'],
       ['fidelity-he.qmd', 'second', ' *פריט*', '[data-raw][data-kind=source]'], ['fidelity-ar.qmd', 'second', ' *بند*', '[data-raw][data-kind=source]'],
     ]) {
       const path = join(home, 'edited ערוך', name);
@@ -131,7 +132,8 @@ try {
         assert.equal(await js('return document.querySelector("#unsaved").hidden'), true);
         assert.equal(readFileSync(path, 'utf8'), bytes);
       };
-      const edited = original.replace(word, word + typed);
+      // In a raw block it is Markdown. In a heading it is text.
+      const edited = original.replace(word, word + (block.includes('heading') ? typed.replaceAll('*', '\\*') : typed));
       await savesAs(edited);
       // However many steps the typing became, undo leads back to the same bytes, and redo to the edited ones.
       const after = await shown();

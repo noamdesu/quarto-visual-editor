@@ -1,6 +1,6 @@
 /** Writes the parts of an edited paragraph so that Quarto 2 reads them as the editor shows them. */
 import { opensBlock } from './blocks';
-import { continuesAddress, endsInWord, isCitation, quoteRole, readInline, startsWithWord, type Part } from './inline';
+import { continuesAddress, endsInWord, isCitation, isHardBreakSource, oneLine, quoteRole, readInline, startsWithWord, type Part } from './inline';
 import { delimit } from './marks';
 import { NOTHING, type Visual } from './visual';
 
@@ -20,18 +20,35 @@ export interface Piece extends Part {
 
 export const isBlank = (piece: Part | undefined) => piece !== undefined && !piece.protected && /^[ \t]$/.test(piece.text);
 export const isLineEnd = (piece: Part | undefined) => piece !== undefined && !piece.protected && piece.text === '\n';
-export const isHardBreak = (piece: Part | undefined) => piece !== undefined && piece.protected && /^(?:\\| {2,})[\r\n]+$/.test(piece.source);
+export const isHardBreak = (piece: Part | undefined) => piece !== undefined && piece.protected && isHardBreakSource(piece.source);
 const MARKS: Visual = new Set(['marks'] as const);
 const startsLine = (previous: Part | undefined) => previous === undefined || isLineEnd(previous) || isHardBreak(previous);
 
-/** What the file should hold for a paragraph, or for a `phrase` in the middle of one, so that Quarto reads what the editor shows. */
-export function paragraphSource(list: Piece[], partners: Map<Part, Part>, ending: string, phrase = false): string {
-  const parts = delimit(tidy(list));
-  escapeCharacters(parts, partners, phrase ? ['[', ']'] : [' ', ' ']);
+/** What the file should hold for the text of a paragraph or a heading, or for a phrase in the middle of one, so that Quarto reads what the editor shows. */
+export function textSource(list: Piece[], partners: Map<Part, Part>, ending: string, where: 'paragraph' | 'heading' | 'phrase' = 'paragraph'): string {
+  const inHeading = where === 'heading';
+  const parts = delimit(tidy(inHeading ? onOneLine(list) : list));
+  escapeCharacters(parts, partners, where === 'phrase' ? ['[', ']'] : [' ', ' ']);
+  // One that is still bare would be read as an attribute list.
+  if (inHeading) for (const part of parts) if (!part.protected && /^[{}]$/.test(part.source)) escape(part);
   separateConstructs(parts);
-  partCitations(parts, ending);
-  escapeLineStarts(parts, phrase);
+  partCitations(parts, inHeading
+    ? [{ text: '', source: '<!-- -->', protected: true }, { text: ' ', source: ' ', protected: false }]
+    : [{ text: '\n', source: ending, protected: false }]);
+  // The marker of a heading comes first, so nothing after it can open another block.
+  if (!inHeading) escapeLineStarts(parts, where === 'phrase');
   return parts.map((part) => part.source).join('');
+}
+
+/** A heading ends with its line. */
+function onOneLine(list: Piece[]): Piece[] {
+  const parts: Piece[] = [];
+  for (const part of list) {
+    const { trailing: _, ...piece } = part;
+    if (!isLineEnd(part) && !isHardBreak(part)) parts.push(part.protected ? { ...piece, source: oneLine(part.source) } : piece);
+    else if (!isBlank(parts.at(-1))) parts.push({ text: ' ', source: ' ', protected: false });
+  }
+  return parts;
 }
 
 /** Drops blank lines, which would end the paragraph, and blanks an edit left at the edge of a line. */
@@ -135,14 +152,14 @@ function isMisread(mark: string, parts: Piece[], i: number): boolean {
   return beyond > i + 1 && parts[beyond]?.source.startsWith('@') === true;
 }
 
-/** Quarto 2 takes a span after a citation and a space for its locator, but not one on the next line. */
-function partCitations(parts: Piece[], ending: string): void {
+/** Quarto 2 takes a span after a citation and a space for its locator, but not one on the next line or after a comment. */
+function partCitations(parts: Piece[], between: Piece[]): void {
   for (let i = parts.length - 1; i > 1; i -= 1) {
     let start = i;
     while (isBlank(parts[start - 1])) start -= 1;
     const [cited, span] = [parts[start - 1], parts[i]!];
-    if (start === i || span.settled || !span.protected || !/^\[[^]*\}$/.test(span.source) || !cited?.protected || !isCitation(cited.source)) continue;
-    parts.splice(start, i - start, { text: '\n', source: ending, protected: false });
+    if (start === i || span.settledFar || !span.protected || !/^\[[^]*\}$/.test(span.source) || !cited?.protected || !isCitation(cited.source)) continue;
+    parts.splice(start, i - start, ...between.map((piece) => ({ ...piece })));
     i = start;
   }
 }
