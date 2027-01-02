@@ -27,7 +27,7 @@ npm ci
 npx playwright install chromium
 ```
 
-R with knitr and rmarkdown is needed here too. `tauri-driver` doesn't support macOS, so `npm run verify` leaves out the real-desktop test there and says so. Run it on Linux before merging.
+R with knitr and rmarkdown is needed here too. `tauri-driver` doesn't support macOS, so `npm run verify` leaves out the real-desktop test there and says so. GitHub runs the full check on Linux, in `.github/workflows/verify.yml`, for every push.
 
 ## Work on it
 

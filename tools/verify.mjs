@@ -64,5 +64,5 @@ async function sequence(lane, steps) {
 
 await Promise.all(Object.entries(lanes).map(([lane, steps]) => sequence(lane, steps)));
 console.log(failures.length ? `\n${failures.length} failed:\n  ${failures.join('\n  ')}` : '\nEverything passed.');
-if (lanes === full && !desktop) console.log('NOT RUN: the real-desktop test, which needs Linux. Run `npm run verify` there before merging.');
+if (lanes === full && !desktop) console.log('NOT RUN: the real-desktop test, which needs Linux. GitHub runs it on every push.');
 process.exit(failures.length ? 1 : 0);

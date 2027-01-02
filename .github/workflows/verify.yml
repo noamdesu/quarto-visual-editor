@@ -1,0 +1,71 @@
+# Runs the full check on Linux, including the real-desktop test, which a Mac leaves out.
+name: Verify
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # The system M0 and M1 were checked on. The app uses its WebKitGTK.
+    container:
+      image: fedora:44
+      options: --init --ipc=host
+    defaults:
+      run:
+        shell: bash
+    env:
+      QUARTO: 2.0.56
+      QUARTO_SHA256: a6fbebfe306f9a8d78d2712c7b329251313ded0328ed8720b8d26a91e7ea9f5b
+      PANDOC: '3.15'
+      PANDOC_SHA256: b1b952cf00581713d9141f571b1855bc40fc766061ea97e51bba6f48efa0ddac
+      TYPST: 0.15.1
+      TYPST_SHA256: a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
+    steps:
+      # No Noto fonts: the render check must find the bundled ones.
+      - name: Install system packages
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            git tar gzip xz zstd which procps-ng findutils nodejs npm \
+            rust cargo clippy rustfmt gcc gcc-c++ make file \
+            webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel libxdo-devel \
+            webkitgtk6.0 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon poppler-utils \
+            R-core R-knitr R-rmarkdown \
+            nss nspr atk at-spi2-atk cups-libs libdrm libxkbcommon libXcomposite libXdamage libXrandr mesa-libgbm pango alsa-lib
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry
+            target
+          key: fedora44-${{ hashFiles('Cargo.lock') }}
+          restore-keys: fedora44-
+
+      - name: Install Quarto 2, Pandoc and Typst
+        run: |
+          fetch() { curl -fsSL --retry 3 -o "$2" "$1" && echo "$3  $2" | sha256sum -c -; }
+          mkdir -p /opt/tools && cd /opt/tools
+          fetch "https://github.com/quarto-dev/q2/releases/download/v$QUARTO/q2-$QUARTO-linux_amd64.tar.gz" q2.tgz "$QUARTO_SHA256"
+          fetch "https://github.com/jgm/pandoc/releases/download/$PANDOC/pandoc-$PANDOC-linux-amd64.tar.gz" pandoc.tgz "$PANDOC_SHA256"
+          fetch "https://github.com/typst/typst/releases/download/v$TYPST/typst-x86_64-unknown-linux-musl.tar.xz" typst.txz "$TYPST_SHA256"
+          tar xf q2.tgz && tar xf pandoc.tgz && tar xf typst.txz
+          ln -s "$PWD/q2" "$PWD/pandoc-$PANDOC/bin/pandoc" "$PWD/typst-x86_64-unknown-linux-musl/typst" /usr/local/bin/
+          q2 --version && pandoc --version | head -1 && typst --version
+
+      - name: Install tauri-driver
+        run: |
+          command -v ~/.cargo/bin/tauri-driver || cargo install tauri-driver --version '^2' --locked
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run verify
