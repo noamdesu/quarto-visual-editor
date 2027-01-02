@@ -215,6 +215,8 @@ fn new_window(app: &AppHandle, first: Option<Result<String, String>>) -> tauri::
     #[cfg(not(target_os = "macos"))]
     let window = window.menu(menu::bar(app, Some(&config.label))?);
     window.build()?;
+    // Another app may keep the focus from it.
+    menu::focused(app, &config.label);
     Ok(())
 }
 
@@ -264,6 +266,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
                 api.prevent_close();
             }
         }
+        WindowEvent::Focused(true) => menu::focused(window.app_handle(), window.label()),
         WindowEvent::Destroyed => {
             windows.0.lock().unwrap().remove(window.label());
             quit::done_with(window.app_handle(), window.label());
@@ -343,6 +346,7 @@ fn main() {
     let app = builder
         .manage(Windows::default())
         .manage(quit::Quitting::default())
+        .manage(menu::LastFocused::default())
         .manage(Early(Mutex::new(Some(Vec::new()))))
         .on_menu_event(menu::on_event)
         .setup(|app| {

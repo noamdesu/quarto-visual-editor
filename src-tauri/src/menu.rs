@@ -1,5 +1,7 @@
 //! The system's menus. Their commands go to the page, which does for them what its buttons do.
 
+use std::sync::Mutex;
+
 use tauri::menu::{
     AboutMetadata, Menu, MenuBuilder, MenuEvent, MenuItem, MenuItemBuilder, SubmenuBuilder,
 };
@@ -13,6 +15,14 @@ impl TextMenu {
         let menu = MenuBuilder::new(app).cut().copy().paste().separator();
         menu.select_all().build().map(Self)
     }
+}
+
+/// The label of the window that had the focus last, which is the one a command in the menu of macOS is for.
+#[derive(Default)]
+pub struct LastFocused(Mutex<Option<String>>);
+
+pub fn focused(app: &AppHandle, label: &str) {
+    *app.state::<LastFocused>().0.lock().unwrap() = Some(label.into());
 }
 
 /// The menu bar. macOS has one for the app. Elsewhere each window has its own, and `window` is its label, which
@@ -110,8 +120,10 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     let (command, window) = match id.split_once('@') {
         Some((command, label)) => (command, app.get_webview_window(label)),
         None => {
-            let mut windows = app.webview_windows().into_values();
-            let window = windows.find(|window| window.is_focused().unwrap_or(false));
+            // Not the one with the focus now: another app may have taken it since the key was pressed.
+            let last = app.state::<LastFocused>().0.lock().unwrap().clone();
+            let window = last.and_then(|label| app.get_webview_window(&label));
+            let window = window.filter(|window| !window.is_minimized().unwrap_or(false));
             // All of them may be minimised. The commands that start something still work then.
             let starts = ["new", "new-window", "open"].contains(&id);
             (

@@ -14,7 +14,11 @@ const APP = resolve('target/debug/quarto-visual-editor') + (system === 'win32' ?
 export const ENGINE = { linux: 'WebKitGTK', win32: 'WebView2', darwin: 'WKWebView' }[system];
 export const KEYS = { backspace: '\ue003', escape: '\ue00c', left: '\ue012' };
 
-export async function until(what, check, timeout = 15_000) {
+/**
+ * Waits for the app. GitHub's Windows machine now and then stops for many seconds, and a request sent while a page loads can
+ * be stuck until `ask` gives it up, so this has to outlast both.
+ */
+export async function until(what, check, timeout = 60_000) {
   const deadline = Date.now() + timeout;
   for (;;) {
     const value = await check().catch(() => undefined);
@@ -36,6 +40,8 @@ export function remove(folder) {
     console.warn(`left behind: ${error.message}`);
   }
 }
+/** How long to wait, in ms, for what controls the app. uncontrolled.mjs waits for it in vain. */
+const CONTROL = 15_000;
 const freePort = () => new Promise((done) => {
   const server = createServer().listen(0, '127.0.0.1', () => {
     const { port } = server.address();
@@ -165,7 +171,7 @@ async function controlWindows(home, env, port) {
       });
       const address = `127.0.0.1:${debugging}`;
       try {
-        await until('the debugging port', async () => (await fetch(`http://${address}/json/version`)).ok);
+        await until('the debugging port', async () => (await fetch(`http://${address}/json/version`)).ok, CONTROL);
       } catch (error) {
         throw await abandon(app, error);
       }
@@ -240,7 +246,7 @@ export async function control(home, tools, more = {}) {
 /** `app` is the process, where the driver didn't start it. */
 async function session(port, capabilities, app) {
   try {
-    await until('the driver', () => ask(port, 'GET', '/status'));
+    await until('the driver', () => ask(port, 'GET', '/status'), CONTROL);
     const { sessionId } = await ask(port, 'POST', '/session', { capabilities: { alwaysMatch: capabilities } });
     return (method, path, body) => ask(port, method, `/session/${sessionId}${path}`, body);
   } catch (error) {

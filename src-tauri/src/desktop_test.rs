@@ -128,7 +128,9 @@ mod macos {
         if let Some(titles) = action["choose"].as_array() {
             window.makeKeyAndOrderFront(None);
             let titles: Vec<&str> = titles.iter().map(|title| title.as_str().unwrap()).collect();
-            return choose(main, &titles);
+            choose(main, &titles);
+            // As when another app takes the focus at once. The command is still on its way.
+            return window.resignKeyWindow();
         }
         let key = &action["key"];
         let characters = NSString::from_str(key["characters"].as_str().expect("characters"));
