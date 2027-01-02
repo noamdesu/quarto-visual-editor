@@ -4,6 +4,7 @@ import { parse, serialize } from '../../src/editor/document';
 import { readInline } from '../../src/editor/inline';
 import { warnings } from '../../src/editor/warnings';
 import { edited } from '../harness/edit';
+import { timeOf } from '../harness/time';
 
 const folder = 'fixtures/corpus/';
 const corpus = readdirSync(folder).map((name) => {
@@ -122,9 +123,7 @@ describe('blocks', () => {
   });
 
   test.each(['-  ', 'i. ', '> - ', '1)\t'])('a long line of %j is read at once', (piece) => {
-    const start = performance.now();
-    parse(`${piece.repeat(25)}א`);
-    expect(performance.now() - start).toBeLessThan(100);
+    expect(timeOf(() => parse(`${piece.repeat(25)}א`))).toBeLessThan(100);
   });
 
   test.each(['::: {.note}\nלא נסגר\n\nend', '```\nلم يغلق\n\nend'])('an unclosed fence keeps the rest together: %j', (text) => {
@@ -226,12 +225,7 @@ describe('inside a paragraph', () => {
     ['C# ו-snake_case, a@b.com, 2 * 3', 'C# ו-snake_case, a@b.com, 2 * 3'], ['א \\*ב\\* ג', 'א *ב* ג'], ['سطر\r\nثانٍ', 'سطر\nثانٍ'],
   ])('%j is shown as %j', (text, line) => expect(shown(text)).toBe(line));
 
-  /** The best of three, because the other checks running beside this one can hold any single reading up. */
-  const timeToRead = (text: string) => Math.min(...[1, 2, 3].map(() => {
-    const start = performance.now();
-    readInline(text);
-    return performance.now() - start;
-  }));
+  const timeToRead = (text: string) => timeOf(() => readInline(text));
 
   test.each(['*a ', '[', '`', '$a ', '{{< ', '~~a ', '"a ', '<!-- ', '[@a ', '``a` '])('a long run of %j is read at once', (piece) => {
     expect(timeToRead(`${piece.repeat(5000)}א`)).toBeLessThan(500);
