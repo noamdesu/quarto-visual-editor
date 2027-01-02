@@ -591,6 +591,36 @@ for (const { name, other, text } of [{ name: 'ראשון.qmd', other: 'שני.qm
   });
 }
 
+// A Windows path is only text here, so this runs on every platform.
+for (const { folder, name, text } of [
+  { folder: 'C:\\Users\\נועה\\מחקר א', name: 'פרק א.qmd', text: 'שלום' },
+  { folder: '\\\\server\\بحث', name: 'فصل١.qmd', text: 'مرحبا' },
+]) {
+  test(`a file with a Windows path shows its name, and its path in a message from left to right: ${name}`, async ({ page }) => {
+    const path = `${folder}\\${name}`;
+    const other = `${folder}\\2 ${name}`;
+    const refusal = `${path}: not saved, because this file was changed outside the editor`;
+    await start(page, [{ path, name, text, hash: 'one' }], [refusal, { hash: 'two' }, { hash: 'three' }], [{ path: other, name: `2 ${name}`, renamed: true, hash: 'theirs', isCurrent: false }]);
+    await page.getByRole('button', { name: 'Open' }).click();
+    await expect(page.locator('#document-name')).toHaveText(name);
+    await press(page, 'KeyS', 's');
+    const shown = page.getByRole('alert').locator('bdi.code');
+    await expect(page.getByRole('alert')).toHaveText(refusal);
+    await expect(shown).toHaveText(path);
+    // Each folder is further right than the one that holds it.
+    const places = await shown.evaluate((whole) => [...whole.querySelectorAll('bdi')].filter((part) => part.textContent).map((part) => part.getBoundingClientRect().x));
+    expect(places).toHaveLength(path.split('\\').filter(Boolean).length);
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    await press(page, 'KeyS', 's');
+    await expect(page.locator('#document-name')).toHaveText(name);
+    await expect(page.locator('#message')).toHaveText('Saved');
+    await page.getByRole('button', { name: 'Save As…' }).click();
+    await expect(page.getByRole('dialog')).toHaveAccessibleName(`2 ${name} already exists. Replace it?`);
+    await page.getByRole('button', { name: 'Replace' }).click();
+    await expect(page.locator('#document-name')).toHaveText(`2 ${name}`);
+  });
+}
+
 test('nothing is saved before a document is open', async ({ page }) => {
   await start(page, []);
   await expect(page.getByRole('toolbar').getByRole('button', { name: 'Save', exact: true })).toBeDisabled();

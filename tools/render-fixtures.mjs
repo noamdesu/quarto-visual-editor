@@ -2,7 +2,7 @@
 // Quarto 2's failures block. Quarto 1 (QVE_QUARTO1) is reported for comparison, never blocking.
 import { execFile } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { isSupported, MINIMUM } from './quarto-version.mjs';
 import { env as toolEnv, programs } from './toolchain.mjs';
@@ -43,6 +43,8 @@ const FIXTURES = [
     pages: ['612 x 792', '792 x 612', '612 x 792'] },
 ];
 
+const found = programs('quarto', 'pandoc', 'typst', 'poppler');
+const poppler = (name) => join(dirname(found.poppler), name);
 const FONTS = resolve('src-tauri/resources/fonts');
 
 async function render(binary, base, out, fixture, isQuarto2) {
@@ -60,7 +62,7 @@ async function render(binary, base, out, fixture, isQuarto2) {
   // Quarto 2 gives Typst a --font-path of its own, which makes Typst ignore TYPST_FONT_PATHS. Its `font-paths` takes a
   // leading slash to mean the project, so the path has to be relative.
   const env = isQuarto2 ? base : { ...base, TYPST_FONT_PATHS: FONTS };
-  const fontArgs = isQuarto2 ? ['-M', `font-paths:${relative(cwd, FONTS)}`] : [];
+  const fontArgs = isQuarto2 ? ['-M', `font-paths:${relative(cwd, FONTS).replaceAll(sep, '/')}`] : [];
   const problems = [];
   const notes = [];
   let log;
@@ -74,8 +76,8 @@ async function render(binary, base, out, fixture, isQuarto2) {
 
   const pdf = join(cwd, `${name}.pdf`);
   const [fonts, info, bbox, plain] = (await Promise.all([
-    exec('pdffonts', [pdf]), exec('pdfinfo', ['-l', '99', pdf]),
-    exec('pdftotext', ['-bbox', pdf, '-']), exec('pdftotext', [pdf, '-']),
+    exec(poppler('pdffonts'), [pdf]), exec(poppler('pdfinfo'), ['-l', '99', pdf]),
+    exec(poppler('pdftotext'), ['-bbox', pdf, '-']), exec(poppler('pdftotext'), [pdf, '-']),
   ])).map((r) => r.stdout);
 
   for (const font of fixture.fonts) {
@@ -135,7 +137,7 @@ async function lane(label, binary, base, blocking) {
   return !blocking || results.every((r) => r.problems.length === 0);
 }
 
-const lanes = [lane('quarto', programs('quarto', 'pandoc', 'typst').quarto, toolEnv, true)];
+const lanes = [lane('quarto', found.quarto, toolEnv, true)];
 if (process.env.QVE_QUARTO1) {
   lanes.push(lane('quarto1', process.env.QVE_QUARTO1, process.env, false).catch((e) => {
     console.log(`quarto1: could not run: ${e.message}`);

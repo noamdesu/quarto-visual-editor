@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::process::{self, PROBE_DIRECTORY};
+use crate::process;
 
 /// The oldest Pandoc the pinned Quarto accepts.
 pub const PANDOC_MINIMUM: &str = "3.13";
@@ -94,7 +94,7 @@ impl Host {
 }
 
 fn version_of(name: &str, path: &Path, timeout: Duration) -> Option<String> {
-    let out = process::run(path, &["--version"], Path::new(PROBE_DIRECTORY), timeout).ok()?;
+    let out = process::run(path, &["--version"], &process::neutral_directory(), timeout).ok()?;
     let line = out.stdout.lines().next().filter(|_| out.success)?;
     let version = line.strip_prefix(name)?.split_whitespace().next()?;
     Some(version.to_string())

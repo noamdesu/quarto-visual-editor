@@ -3,7 +3,16 @@ A visual editor for Quarto documents targeting qualitative and mixed-methods sch
 
 **Status:** M1 is built and waiting for review; the results are in [docs/verification/m1.md](docs/verification/m1.md). It checks your environment, creates and opens `.qmd` files, and lets you edit them, changing only the lines you touch. Plain paragraphs are edited as text. Everything else is a raw block, edited as its source, with a warning if it is broken. Every edit can be undone and redone. A file changed outside the editor is not overwritten: you choose which version to keep, or compare them first. Each paragraph takes its direction from its first letter, unless you or the file set one: Ctrl+Shift+D sets right-to-left and Ctrl+Shift+A left-to-right for the selected paragraphs or phrase, and Auto takes it away again. The document's language can be set to Hebrew or Arabic. Files named on the command line each open in a window, and a window with unsaved changes asks before it closes. The app keeps a record of the files it saved in its data folder, never in the files. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
 
-## Set up (Fedora container)
+## Set up
+
+Every platform needs Node 22 or later, Rust, R with knitr and rmarkdown, Poppler for the render check, and on PATH:
+
+- [Quarto 2](https://github.com/quarto-dev/q2/releases) (`q2`), 2.0.56-nightly.20261229 or later
+- [Pandoc](https://pandoc.org/installing.html) 3.13 or later and [Typst](https://github.com/typst/typst/releases) 0.15.1 or later, which Quarto 2 doesn't include
+
+The commands under "Work on it" are the same everywhere.
+
+### On Linux (Fedora container)
 
 ```sh
 sudo dnf install rust cargo clippy rustfmt webkit2gtk4.1-devel openssl-devel \
@@ -14,11 +23,6 @@ npm ci
 npx playwright install chromium
 ```
 
-You also need Node 22 or later, R with knitr and rmarkdown, and on PATH:
-
-- [Quarto 2](https://github.com/quarto-dev/q2/releases) (`q2`), 2.0.56-nightly.20261229 or later
-- [Pandoc](https://pandoc.org/installing.html) 3.13 or later and [Typst](https://github.com/typst/typst/releases) 0.15.1 or later, which Quarto 2 doesn't include
-
 ### On macOS
 
 ```sh
@@ -27,7 +31,24 @@ npm ci
 npx playwright install chromium
 ```
 
-R with knitr and rmarkdown is needed here too. `tauri-driver` doesn't support macOS, so `npm run verify` leaves out the real-desktop test there and says so. GitHub runs the full check on Linux, in `.github/workflows/verify.yml`, for every push.
+### On Windows
+
+Install these, and restart the terminal so that it sees them on PATH:
+
+- [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with "Desktop development with C++", then [Rust](https://rustup.rs). WebView2 comes with Windows 11.
+- [Git](https://git-scm.com/downloads/win), [Node](https://nodejs.org) and [R](https://cran.r-project.org/bin/windows/base/), then `install.packages(c("knitr", "rmarkdown"))` in R. R's installer doesn't change PATH: add its `bin` folder, such as `C:\Program Files\R\R-4.6.2\bin`.
+- The Windows zip files of Quarto 2, Pandoc, Typst and [Poppler](https://github.com/oschwartz10612/poppler-windows/releases). Unpack them and add the folders that hold `q2.exe`, `pandoc.exe`, `typst.exe` and `pdffonts.exe` to PATH.
+
+```sh
+npm ci
+npx playwright install chromium
+```
+
+The commands work from PowerShell and the Command Prompt, which knows only double quotes. Git brings the shell that starts the two hooks.
+
+### What each platform leaves out
+
+`npm run verify` ends with a list of what it did NOT RUN. The real-desktop test runs only on Linux. GitHub runs the same command on Linux and Windows, in `.github/workflows/verify.yml`, for every pull request that isn't a draft, and for `main`.
 
 ## Work on it
 

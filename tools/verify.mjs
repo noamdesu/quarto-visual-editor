@@ -4,8 +4,8 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { programs } from './toolchain.mjs';
 
-// tauri-driver has no macOS support, so the real-desktop run needs Linux.
-const desktop = process.platform !== 'darwin';
+// The real-desktop run reads /proc and closes windows through X11.
+const desktop = process.platform === 'linux';
 const quick = {
   css: ['npm run -s lint:css'],
   types: ['npx tsc --noEmit'],
@@ -29,7 +29,7 @@ const full = {
 
 const lanes = process.argv.includes('--quick') ? quick : full;
 try {
-  programs('quarto', 'pandoc', 'typst', ...(lanes === full && desktop ? ['tauriDriver'] : []));
+  programs('quarto', 'pandoc', 'typst', ...(lanes === full ? ['poppler'] : []), ...(lanes === full && desktop ? ['tauriDriver'] : []));
 } catch (error) {
   console.error(error.message);
   process.exit(1);
@@ -75,7 +75,15 @@ async function sequence(lane, steps) {
 }
 
 await Promise.all(Object.entries(lanes).map(([lane, steps]) => sequence(lane, steps)));
-if (lanes === full && !desktop) console.log('\nNOT RUN: the real-desktop test, which needs Linux. GitHub runs it on every push.');
+if (lanes === full) {
+  const left = [
+    ...(desktop ? [] : ['the real-desktop test, which needs Linux']),
+    ...(process.platform === 'linux' ? [] : ['the Rust tests of another program writing during a save, which only Linux can catch']),
+    ...(process.platform === 'win32' ? ['the Rust tests of Unix permissions, links, file size limits and names that are not Unicode'] : ['the code only Windows uses']),
+    ...(process.env.QVE_QUARTO1 ? [] : ['the comparison with Quarto 1, because QVE_QUARTO1 is not set']),
+  ];
+  console.log(`\n${left.map((what) => `NOT RUN: ${what}.`).join('\n')}`);
+}
 console.log(`\nAll output: ${LOG}`);
 console.log(failures.length ? `FAILED: ${failures.join('; ')}` : 'Everything passed.');
 process.exit(failures.length ? 1 : 0);

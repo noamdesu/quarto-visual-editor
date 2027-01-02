@@ -11,7 +11,7 @@ import { directionSet, setDirection } from './editor/override';
 import { addLanguage, languageProblem, type Language } from './editor/language';
 import { rawBlocks } from './editor/raw';
 import { warnings } from './editor/warnings';
-import { chooseSaveTarget, closeWindow, openDocument, readAgain, saveDocument, windowReady, type OpenedDocument } from './ipc';
+import { chooseSaveTarget, closeWindow, openDocument, readAgain, saveDocument, windowReady, type OpenedDocument, type Place } from './ipc';
 import { leaving } from './leaving';
 import { isUnsaved, SAVED, textOf, type OpenFile } from './open-file';
 import { pathText } from './path-text';
@@ -37,11 +37,9 @@ interface Surfaces {
 
 /** Messages about a file start with its path, which must not turn the sentence around. */
 function explain(message: string): (string | HTMLElement)[] {
-  const [, path, rest] = /^(\/.*?\.\w+)(: .*)$/is.exec(message) ?? [];
+  const [, path, rest] = /^((?:\/|\\\\|[a-z]:[\\/]).*?\.\w+)(: .*)$/is.exec(message) ?? [];
   return path && rest ? [pathText(path), rest] : [message];
 }
-
-const nameOf = (path: string) => path.split('/').at(-1)!;
 
 const LANGUAGES: { id: Language; label: string }[] = [{ id: 'he', label: 'Hebrew' }, { id: 'ar', label: 'Arabic' }];
 
@@ -134,7 +132,7 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
   }
 
   /** Puts a document in the window. Returns how many warnings it has. */
-  function show({ path, hash, text, projectMetadata }: Pick<OpenFile, 'path' | 'hash'> & Omit<OpenedDocument, 'path' | 'hash'>): number {
+  function show({ place, hash, text, projectMetadata }: Pick<OpenFile, 'place' | 'hash'> & Pick<OpenedDocument, 'text' | 'projectMetadata'>): number {
     const opened = parse(text);
     // The editor is built before the old one goes, so a failure leaves that one in place.
     const element = document.createElement('div');
@@ -144,10 +142,10 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
       editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Document text' } },
     });
     file?.editor.destroy();
-    file = { path, hash, saved: text, opened, editor };
+    file = { place, hash, saved: text, opened, editor };
     ui.canvas.replaceChildren(element);
     ui.canvas.hidden = false;
-    ui.name.replaceChildren(path === null ? 'Untitled' : pathText(nameOf(path)));
+    ui.name.replaceChildren(place === null ? 'Untitled' : pathText(place.name));
     ui.save.disabled = false;
     for (const button of ui.directions) button.disabled = false;
     showDirection(editor);
@@ -160,7 +158,7 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
   }
 
   function showOpened(chosen: OpenedDocument): string {
-    const broken = show(chosen);
+    const broken = show({ ...chosen, place: chosen });
     return !broken ? 'Opened' : broken === 1 ? 'Opened with a warning' : `Opened with ${broken} warnings`;
   }
 
@@ -173,7 +171,7 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
   const create = () => run(async () => {
     const stay = await leaving('starting a new document', () => file, saveFile)();
     if (stay !== undefined) return stay;
-    show({ path: null, hash: null, text: NEW_DOCUMENT, projectMetadata: [] });
+    show({ place: null, hash: null, text: NEW_DOCUMENT, projectMetadata: [] });
     file!.editor.commands.focus('end');
     return 'New document';
   });
@@ -196,14 +194,14 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
   });
 
   /** The document's own state changes only once the file is written. */
-  async function write(target: OpenFile, path: string, expected: string | null, replace?: true): Promise<string> {
+  async function write(target: OpenFile, place: Place, expected: string | null, replace?: true): Promise<string> {
     const saved = textOf(target);
     // Undo stops here, even when the typing goes straight on. A composition must not be disturbed.
     const { view } = target.editor;
     if (!view.composing) view.dispatch(closeHistory(view.state.tr));
-    const { hash, notRecorded } = await saveDocument(path, saved, expected, replace);
-    Object.assign(target, { path, hash, saved });
-    ui.name.replaceChildren(pathText(nameOf(path)));
+    const { hash, notRecorded } = await saveDocument(place.path, saved, expected, replace);
+    Object.assign(target, { place, hash, saved });
+    ui.name.replaceChildren(pathText(place.name));
     // Typing may have gone on while the file was written.
     showUnsaved();
     if (notRecorded) ui.error.textContent = `Saved, but not remembered as a file of yours: ${notRecorded}`;
@@ -211,31 +209,31 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
   }
 
   /** Saves under the present name, whatever path leads there. */
-  const writeBack = (target: OpenFile, path: string) => write(target, path, target.hash).catch((error) => settle(target, path, error, {
-    write: (expected) => write(target, path, expected),
+  const writeBack = (target: OpenFile, place: Place) => write(target, place, target.hash).catch((error) => settle(target, place.path, error, {
+    write: (expected) => write(target, place, expected),
     load: (disk) => {
-      show(disk);
+      show({ ...disk, place: disk });
       // The focus was in the text that is gone.
       ui.canvas.querySelector<HTMLElement>('.ProseMirror')!.focus();
     },
   }));
 
   async function writeElsewhere(target: OpenFile): Promise<string> {
-    const chosen = await chooseSaveTarget(target.path);
+    const chosen = await chooseSaveTarget(target.place?.path ?? null);
     if (!chosen) return '';
-    const { path, renamed, hash, isCurrent } = chosen;
+    const { renamed, hash, isCurrent } = chosen;
     // Saving under the present name must still notice a change made outside the editor.
-    if (isCurrent) return writeBack(target, path);
+    if (isCurrent) return writeBack(target, chosen);
     // The system's dialog asks about the name that was typed, but knows nothing of the one with .qmd added.
     if (hash !== null && renamed) {
-      const answer = await ask([pathText(nameOf(path)), ' already exists. Replace it?'], [CANCEL, { id: 'replace', label: 'Replace' }]);
-      return answer === 'replace' ? write(target, path, hash, true) : '';
+      const answer = await ask([pathText(chosen.name), ' already exists. Replace it?'], [CANCEL, { id: 'replace', label: 'Replace' }]);
+      return answer === 'replace' ? write(target, chosen, hash, true) : '';
     }
-    return write(target, path, hash);
+    return write(target, chosen, hash);
   }
 
   /** Returns nothing when the user cancels choosing where. */
-  const saveFile = (target: OpenFile) => (target.path === null ? writeElsewhere(target) : writeBack(target, target.path));
+  const saveFile = (target: OpenFile) => (target.place === null ? writeElsewhere(target) : writeBack(target, target.place));
 
   const save = () => run(async () => (file ? saveFile(file) : ''));
 

@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -13,6 +13,8 @@ use crate::files;
 #[serde(rename_all = "camelCase")]
 pub struct Opened {
     pub path: PathBuf,
+    /// The file's name alone, for showing. The window never works it out of the path.
+    pub name: String,
     /// Everything in the file, including any byte order mark and its own line endings.
     pub text: String,
     pub hash: String,
@@ -27,6 +29,7 @@ pub fn open(path: &Path) -> io::Result<Opened> {
         .map_err(|_| io::Error::other("this file is not UTF-8 text, so it can't be edited here"))?;
     Ok(Opened {
         path: path.into(),
+        name: name_of(path),
         text,
         hash,
         project_metadata: project_metadata(path),
@@ -36,18 +39,32 @@ pub fn open(path: &Path) -> io::Result<Opened> {
 /// The absolute path a command line argument names, for an app started in the folder `from`.
 /// Paths reach the editor window as text, so one that isn't valid Unicode is refused.
 pub fn from_command_line(from: &Path, arg: &OsStr) -> Result<String, String> {
-    let mut path: PathBuf = from.join(arg).components().collect();
-    // `..` would hide which folders the document is in. A missing folder is reported when the file is opened.
-    if path.components().any(|part| part == Component::ParentDir)
-        && let (Some(name), Some(folder)) = (path.file_name(), path.parent())
-        && let Ok(folder) = folder.canonicalize()
-    {
-        path = folder.join(name);
-    }
+    let path = without_dots(from.join(arg));
     path.into_os_string().into_string().map_err(|path| {
         let shown = path.display();
         format!("{shown}: this file's name is not valid Unicode")
     })
+}
+
+/// `..` would hide which folders the document is in. A missing folder is reported when the file is opened.
+#[cfg(unix)]
+fn without_dots(path: PathBuf) -> PathBuf {
+    use std::path::Component;
+    let path: PathBuf = path.components().collect();
+    if path.components().any(|part| part == Component::ParentDir)
+        && let (Some(name), Some(folder)) = (path.file_name(), path.parent())
+        && let Ok(folder) = folder.canonicalize()
+    {
+        return folder.join(name);
+    }
+    path
+}
+
+/// Windows itself takes `..` away before it looks for a file. A canonical path would start with `\\?\`,
+/// which nobody can read.
+#[cfg(windows)]
+fn without_dots(path: PathBuf) -> PathBuf {
+    std::path::absolute(&path).unwrap_or(path)
 }
 
 /// The nearest `_quarto.yml`, then the `_metadata.yml` of each folder from there down to the
@@ -104,6 +121,8 @@ pub fn save(path: &Path, text: &str, expected: Option<&str>) -> io::Result<Strin
 pub struct Target {
     /// The chosen path, with `.qmd` added if it was missing.
     pub path: PathBuf,
+    /// The name alone, for showing.
+    pub name: String,
     /// Whether it was added, so that whoever chose the path hasn't seen this one.
     pub renamed: bool,
     /// The hash of the file that is already there.
@@ -125,11 +144,17 @@ pub fn save_target(chosen: &Path, current: Option<&Path>) -> io::Result<Target> 
             .and_then(|current| current.canonicalize().ok())
             .is_some_and(|current| path.canonicalize().is_ok_and(|path| path == current));
     Ok(Target {
+        name: name_of(&path),
         path,
         renamed,
         hash,
         is_current,
     })
+}
+
+fn name_of(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
 }
 
 pub fn is_document(path: &Path) -> bool {

@@ -2,19 +2,26 @@
 
 use std::ffi::OsStr;
 use std::io::Read;
-use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Time limit for version checks (PDF-01.AC7).
-pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+/// What each system does its own way: starting a program so that it can be stopped together with
+/// everything it started, and telling which files are programs.
+#[cfg_attr(unix, path = "process/unix.rs")]
+#[cfg_attr(windows, path = "process/windows.rs")]
+mod system;
 
 /// Where version checks run. Neutral on purpose: Quarto and R read configuration
 /// from the working directory, and a check must not pick up a project's.
-pub const PROBE_DIRECTORY: &str = "/";
+pub use system::neutral_directory;
+
+pub use system::is_executable;
+
+/// Time limit for version checks (PDF-01.AC7).
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Output {
@@ -30,8 +37,8 @@ pub enum RunError {
     TimedOut,
 }
 
-/// Runs `program` in `directory` and returns what it printed. On timeout the whole process group is
-/// killed, because `quarto` is a launcher script whose child does the work.
+/// Runs `program` in `directory` and returns what it printed. On timeout everything it
+/// started is killed too, because `quarto` may be a launcher whose child does the work.
 pub fn run<S: AsRef<OsStr>>(
     program: &Path,
     args: &[S],
@@ -39,15 +46,15 @@ pub fn run<S: AsRef<OsStr>>(
     timeout: Duration,
 ) -> Result<Output, RunError> {
     let deadline = Instant::now() + timeout;
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .current_dir(directory)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .map_err(|e| RunError::Start(e.to_string()))?;
+        .stderr(Stdio::piped());
+    let (mut child, family) =
+        system::Family::start(&mut command).map_err(|e| RunError::Start(e.to_string()))?;
 
     let stdout = collect(child.stdout.take().expect("stdout is piped"));
     let stderr = collect(child.stderr.take().expect("stderr is piped"));
@@ -65,8 +72,7 @@ pub fn run<S: AsRef<OsStr>>(
     };
     let printed = status.and_then(|_| Some((receive(stdout)?, receive(stderr)?)));
     let (Some(status), Some((stdout, stderr))) = (status, printed) else {
-        // SAFETY: plain syscall. The group id is the child's pid, set by process_group(0).
-        unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+        family.kill();
         let _ = child.wait();
         return Err(RunError::TimedOut);
     };
@@ -88,16 +94,11 @@ fn collect(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<String> {
     rx
 }
 
-/// First executable file called `name` in a PATH-style list.
-pub fn find_on_path(name: &str, path: Option<&OsStr>) -> Option<std::path::PathBuf> {
+/// The first program called `name` in a PATH-style list. On Windows its file also has an extension.
+pub fn find_on_path(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
+    let names = system::file_names(name);
     std::env::split_paths(path?)
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(name))
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|candidate| is_executable(candidate))
-}
-
-pub fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    path.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }

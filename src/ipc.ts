@@ -36,8 +36,14 @@ export const getSettings = () => invoke<Settings>('settings_get');
 export const setQuartoPath = (path: string | null) =>
   invoke<Settings>('settings_set_quarto_path', { path });
 
-export interface OpenedDocument {
+/** A file, as the desktop side names it. The window never works the name out of the path: each system writes paths its own way. */
+export interface Place {
   path: string;
+  /** What the writer sees of it. */
+  name: string;
+}
+
+export interface OpenedDocument extends Place {
   text: string;
   hash: string;
   /** The texts of the metadata files it inherits settings from, outermost first. */
@@ -55,8 +61,7 @@ export const readAgain = (path: string) => invoke<OpenedDocument>('document_open
 export const saveDocument = (path: string, text: string, expectedHash: string | null, replace?: true) =>
   invoke<{ hash: string; notRecorded?: string | null }>('document_save', { path, text, expectedHash, replace });
 
-export interface SaveTarget {
-  path: string;
+export interface SaveTarget extends Place {
   /** Whether `.qmd` was added to the name, so that the dialog asked nothing about a file that has it. */
   renamed: boolean;
   /** The hash of the file already there. */

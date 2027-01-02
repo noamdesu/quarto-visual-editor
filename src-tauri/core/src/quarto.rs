@@ -86,12 +86,7 @@ fn probe(path: &Path, timeout: Duration) -> (Status, Option<String>) {
     if !process::is_executable(path) {
         return (Status::NotExecutable, None);
     }
-    match process::run(
-        path,
-        &["--version"],
-        Path::new(process::PROBE_DIRECTORY),
-        timeout,
-    ) {
+    match process::run(path, &["--version"], &process::neutral_directory(), timeout) {
         Err(RunError::TimedOut) => (Status::TimedOut, None),
         Err(RunError::Start(_)) => (Status::NotQuarto, None),
         Ok(out) => {

@@ -3,7 +3,7 @@
 //   npm run -s quarto-read < file.qmd
 //   npm run -s quarto-read -- --outline '- a\n  > b'    what holds what, on one line; \n is a line ending
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,7 +12,8 @@ import { env, programs } from './toolchain.mjs';
 /** `blocks` is undefined when Quarto refused the document. */
 export async function quartoRead(text) {
   const { quarto } = programs('quarto', 'pandoc');
-  const folder = mkdtempSync(join(tmpdir(), 'qve-read-'));
+  // As Quarto names it in its messages. Windows may give the short form, such as RUNNER~1, which only `native` resolves.
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'qve-read-')));
   try {
     writeFileSync(join(folder, 'x.qmd'), text);
     const log = await new Promise((done) => {

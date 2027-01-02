@@ -2,9 +2,7 @@
 //! Arabic folder names.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use qve_core::environment::{self, FONTS};
@@ -16,15 +14,35 @@ use tempfile::TempDir;
 
 const NAMES: [&str; 2] = ["כלי עבודה", "أدوات العمل"];
 
-fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+/// A program that prints `lines` and ends with `code`.
+fn program(dir: &Path, name: &str, lines: &[&str], code: i32) -> PathBuf {
+    let echo = |line: &&str| {
+        if cfg!(windows) {
+            format!("echo {line}")
+        } else {
+            format!("echo '{line}'")
+        }
+    };
+    let mut commands: Vec<String> = lines.iter().map(echo).collect();
+    commands.push(if cfg!(windows) {
+        format!("exit /b {code}")
+    } else {
+        format!("exit {code}")
+    });
+    script(dir, name, &commands)
+}
+
+#[cfg(unix)]
+fn script(dir: &Path, name: &str, commands: &[String]) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
     fs::create_dir_all(dir).unwrap();
     let path = dir.join(name);
     // Written by another process. If this one held the file open for writing while a
     // parallel test forked, starting the script could fail with "text file busy".
-    let written = Command::new("sh")
+    let written = std::process::Command::new("sh")
         .args(["-c", "printf '#!/bin/sh\\n%s\\n' \"$2\" > \"$1\"", "sh"])
         .arg(&path)
-        .arg(body)
+        .arg(commands.join("\n"))
         .status()
         .unwrap();
     assert!(written.success());
@@ -32,10 +50,18 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
+#[cfg(windows)]
+fn script(dir: &Path, name: &str, commands: &[String]) -> PathBuf {
+    fs::create_dir_all(dir).unwrap();
+    let path = dir.join(format!("{name}.cmd"));
+    fs::write(&path, format!("@echo off\r\n{}\r\n", commands.join("\r\n"))).unwrap();
+    path
+}
+
 const NIGHTLY: &str = "2.0.56-nightly.20261229";
 
 fn fake_quarto(dir: &Path, version: &str) -> PathBuf {
-    script(dir, "q2", &format!("echo 'q2 (quarto 2) {version}'"))
+    program(dir, "q2", &[&format!("q2 (quarto 2) {version}")], 0)
 }
 
 /// Folders where Quarto 2 would look for its tools.
@@ -76,7 +102,7 @@ fn path_detection_uses_the_first_match() {
         let tmp = TempDir::new().unwrap();
         let [empty, named, second] = ["empty", name, "second"].map(|d| tmp.path().join(d));
         // Quarto 1 is never picked up in place of Quarto 2.
-        script(&empty, "quarto", "echo 1.11.10");
+        program(&empty, "quarto", &["1.11.10"], 0);
         let first = fake_quarto(&named, NIGHTLY);
         fake_quarto(&second, "2.1.0");
         let host = host(&[&empty, &named, &second]);
@@ -107,13 +133,13 @@ fn configured_path_wins_and_is_never_silently_replaced() {
             (dir.join("missing"), Status::Missing),
             (dir.clone(), Status::Missing),
             (plain, Status::NotExecutable),
-            (script(&dir, "other", "echo hello"), Status::NotQuarto),
-            (script(&dir, "silent", "exit 0"), Status::NotQuarto),
+            (program(&dir, "other", &["hello"], 0), Status::NotQuarto),
+            (program(&dir, "silent", &[], 0), Status::NotQuarto),
             (
-                script(&dir, "fails", "echo 'q2 (quarto 2) 2.1.4'; exit 3"),
+                program(&dir, "fails", &["q2 (quarto 2) 2.1.4"], 3),
                 Status::Failed,
             ),
-            (script(&dir, "one", "echo 1.11.10"), Status::TooOld),
+            (program(&dir, "one", &["1.11.10"], 0), Status::TooOld),
             (
                 fake_quarto(&dir.join("old"), "2.0.56-nightly.20261228"),
                 Status::TooOld,
@@ -141,8 +167,8 @@ fn pandoc_and_typst_are_found_where_quarto_looks() {
         assert_eq!(env.typst.status, ToolStatus::NotFound);
         assert!(!env.can_render, "Quarto 2 supplies neither");
 
-        let pandoc = script(&bin, "pandoc", "printf 'pandoc 3.13\\nFeatures: +lua\\n'");
-        script(&bin, "typst", "echo 'typst 0.15.1 (abc)'");
+        let pandoc = program(&bin, "pandoc", &["pandoc 3.13", "Features: +lua"], 0);
+        program(&bin, "typst", &["typst 0.15.1 (abc)"], 0);
         let env = check(&host(&[&bin]));
         assert_eq!(env.pandoc.path, Some(pandoc));
         assert_eq!(env.pandoc.version.as_deref(), Some("3.13"));
@@ -150,7 +176,7 @@ fn pandoc_and_typst_are_found_where_quarto_looks() {
         assert!(env.can_render);
 
         // Quarto's own variables come first, unless they name no file.
-        let old = script(&tmp.path().join("old"), "pandoc", "echo pandoc 3.9.9");
+        let old = program(&tmp.path().join("old"), "pandoc", &["pandoc 3.9.9"], 0);
         let env = check(&Host {
             pandoc: Some(old.clone().into()),
             typst: Some(tmp.path().join("nowhere").into()),
@@ -161,7 +187,7 @@ fn pandoc_and_typst_are_found_where_quarto_looks() {
         assert_eq!(env.typst.status, ToolStatus::Ok);
         assert!(!env.can_render);
 
-        script(&bin, "typst", "echo typst 0.15.1; exit 1");
+        program(&bin, "typst", &["typst 0.15.1"], 1);
         assert_eq!(check(&host(&[&bin])).typst.status, ToolStatus::NotWorking);
     }
 }
@@ -170,32 +196,50 @@ fn pandoc_and_typst_are_found_where_quarto_looks() {
 fn programs_start_in_the_directory_they_are_given() {
     for name in NAMES {
         let tmp = TempDir::new().unwrap();
-        let dir = tmp.path().canonicalize().unwrap().join(name);
-        let pwd = script(&dir, "where", "pwd -P");
-        let out = process::run(&pwd, &[] as &[&str], &dir, PROBE_TIMEOUT).unwrap();
-        assert_eq!(Path::new(&out.stdout), dir);
+        let dir = tmp.path().join(name);
+        let here = script(&dir, "here", &["echo x > here.txt".into()]);
+        let out = process::run(&here, &[] as &[&str], &dir, PROBE_TIMEOUT).unwrap();
+        assert!(out.success, "{}", out.stderr);
+        assert!(dir.join("here.txt").exists());
     }
 }
 
-#[test]
-fn a_hanging_version_command_is_killed_with_its_children() {
+/// A program that starts another and then hangs. Neither may outlive the time limit.
+fn hangs_and_is_stopped(name: &str) {
     let tmp = TempDir::new().unwrap();
-    let marker = tmp.path().join("marker");
-    let hang = script(
-        &tmp.path().join(NAMES[0]),
-        "quarto",
-        &format!("(sleep 2; touch '{}') & sleep 60", marker.display()),
-    );
+    let [started, marker] = ["started", "marker"].map(|n| tmp.path().join(n));
+    let [s, m] = [started.display(), marker.display()];
+    // Windows has no sleep: n pings take n - 1 seconds.
+    let commands = if cfg!(windows) {
+        let child = format!(r#"echo x> "{s}" & ping -n 4 127.0.0.1 > nul & echo x> "{m}""#);
+        [
+            format!(r#"start "" /b cmd /c "{child}""#),
+            "ping -n 60 127.0.0.1 > nul".into(),
+        ]
+    } else {
+        [
+            format!("(touch '{s}'; sleep 3; touch '{m}') &"),
+            "sleep 60".into(),
+        ]
+    };
+    let hang = script(&tmp.path().join(name), "quarto", &commands);
     let start = Instant::now();
-    let q = quarto::check(
-        &configured(&hang),
-        &Host::default(),
-        Duration::from_millis(300),
-    );
+    let limit = Duration::from_millis(1500);
+    let q = quarto::check(&configured(&hang), &Host::default(), limit);
     assert_eq!(q.status, Status::TimedOut);
-    assert!(start.elapsed() < Duration::from_millis(1500));
-    std::thread::sleep(Duration::from_millis(2300));
+    assert!(start.elapsed() < Duration::from_millis(2900));
+    assert!(started.exists(), "there was no child to stop");
+    std::thread::sleep(Duration::from_millis(2500));
     assert!(!marker.exists(), "a child outlived the timeout");
+}
+
+#[test]
+fn a_hanging_version_command_is_stopped_with_what_it_started() {
+    std::thread::scope(|scope| {
+        for name in NAMES {
+            scope.spawn(move || hangs_and_is_stopped(name));
+        }
+    });
     assert_eq!(PROBE_TIMEOUT, Duration::from_secs(5));
 }
 
@@ -214,11 +258,7 @@ fn missing_tools_are_reported_and_disable_only_rendering() {
     assert!(!env.can_render);
 
     // R without its packages is found, and the gap is visible.
-    script(
-        tmp.path(),
-        "Rscript",
-        "printf 'qve:4.6.1\\nqve:1.51\\nqve:\\n'",
-    );
+    program(tmp.path(), "Rscript", &["qve:4.6.1", "qve:1.51", "qve:"], 0);
     let env = environment::check(
         &Settings::default(),
         &bundled_fonts(),
@@ -263,8 +303,8 @@ fn a_missing_or_damaged_font_is_named() {
 
     let bin = tmp.path().join(NAMES[1]);
     let quarto = fake_quarto(&bin, NIGHTLY);
-    script(&bin, "pandoc", "echo pandoc 3.15");
-    script(&bin, "typst", "echo typst 0.15.1");
+    program(&bin, "pandoc", &["pandoc 3.15"], 0);
+    program(&bin, "typst", &["typst 0.15.1"], 0);
     let env = environment::check(
         &configured(&quarto),
         tmp.path(),

@@ -1,2 +1,4 @@
+# The same bytes on every platform: a hook with Windows line endings doesn't run.
+* text=auto eol=lf
 # Byte-exact test files: git must never convert their line endings.
 fixtures/corpus/* -text

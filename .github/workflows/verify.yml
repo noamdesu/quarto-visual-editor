@@ -1,16 +1,26 @@
-# Runs the full check on Linux, including the real-desktop test, which a Mac leaves out.
+# Runs the full check on Linux, including the real-desktop test, and on Windows. A Mac runs it before each push.
 name: Verify
 on:
+  # A draft collects several tickets and starts nothing. Marking it ready starts one run for all of them.
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  # Other branches can use only the caches that main saved.
   push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  QUARTO: 2.0.56
+  PANDOC: '3.15'
+  TYPST: 0.15.1
 concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   linux:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # The system M0 and M1 were checked on. The app uses its WebKitGTK.
@@ -21,11 +31,8 @@ jobs:
       run:
         shell: bash
     env:
-      QUARTO: 2.0.56
       QUARTO_SHA256: a6fbebfe306f9a8d78d2712c7b329251313ded0328ed8720b8d26a91e7ea9f5b
-      PANDOC: '3.15'
       PANDOC_SHA256: b1b952cf00581713d9141f571b1855bc40fc766061ea97e51bba6f48efa0ddac
-      TYPST: 0.15.1
       TYPST_SHA256: a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
     steps:
       # No Noto fonts: the render check must find the bundled ones.
@@ -90,3 +97,79 @@ jobs:
             ~/.cargo/registry
             target
           key: fedora44-${{ hashFiles('Cargo.lock') }}
+
+  windows:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # Without .gitattributes, git would give the files Windows line endings here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows2025-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows2025-
+
+      - name: Install Quarto 2, Pandoc, Typst and Poppler
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = New-Item -ItemType Directory "$env:RUNNER_TEMP/tools"
+          foreach ($tool in @(
+            @('q2.exe', "https://github.com/quarto-dev/q2/releases/download/v$env:QUARTO/q2-$env:QUARTO-windows_amd64.zip", '14df8e614f257611a817bc058e40e5eed99be8e621afcbf4baf40117d2e00152'),
+            @('pandoc.exe', "https://github.com/jgm/pandoc/releases/download/$env:PANDOC/pandoc-$env:PANDOC-windows-x86_64.zip", 'e2a4ef90759932b574f4e4afcf624b7f8b9b14cbba8744e86266a9096d351247'),
+            @('typst.exe', "https://github.com/typst/typst/releases/download/v$env:TYPST/typst-x86_64-pc-windows-msvc.zip", '19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8913f6736'),
+            @('pdffonts.exe', 'https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip', '7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0')
+          )) {
+            $name, $url, $sha256 = $tool
+            $zip = "$tools/$name.zip"
+            Invoke-WebRequest $url -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+            if ((Get-FileHash $zip).Hash -ne $sha256) { throw "$url is not the expected file" }
+            Expand-Archive $zip "$tools/$name.d"
+            $program = Get-ChildItem "$tools/$name.d" -Recurse -Filter $name | Select-Object -First 1
+            $program.DirectoryName >> $env:GITHUB_PATH
+          }
+
+      - name: Install the R packages
+        run: |
+          Rscript -e "install.packages(c('knitr', 'rmarkdown'), repos = 'https://cloud.r-project.org')"
+          Rscript -e "cat(as.character(packageVersion('rmarkdown')))"
+
+      - run: npm ci
+      - run: npx playwright install chromium
+      # Through git, as a commit and a push start them.
+      - name: Check, as before a commit
+        run: git hook run pre-commit
+      # Also after a failure, so that one run shows everything that is wrong.
+      - name: Verify, as before a push
+        if: success() || failure()
+        run: git hook run pre-push
+
+      - name: Start the app with a Hebrew and an Arabic document
+        if: success() || failure()
+        run: |
+          foreach ($document in @('crlf-he', 'מחקר א\פרק א.qmd'), @('fidelity-ar', 'بحث\فصل١.qmd')) {
+            $fixture, $name = $document
+            $path = "$env:RUNNER_TEMP\$name"
+            New-Item -ItemType Directory (Split-Path $path) | Out-Null
+            Copy-Item fixtures/corpus/$fixture.qmd $path
+            $app = Start-Process target/debug/quarto-visual-editor.exe "`"$path`"" -PassThru -NoNewWindow
+            Start-Sleep 10
+            $app.Refresh()
+            if ($app.HasExited -or $app.MainWindowTitle -ne 'Quarto Visual Editor') { throw "no window for $name" }
+            Stop-Process $app
+          }
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows2025-${{ hashFiles('Cargo.lock') }}

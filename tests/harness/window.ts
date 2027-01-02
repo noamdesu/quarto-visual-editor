@@ -5,13 +5,14 @@ import { expect, type Page } from '@playwright/test';
 interface Call { command: string; args: any }
 
 /** Mocked IPC: each open, save and choice of where to save takes the next answer. A string is a refusal, null a cancelled dialog. An opened file inherits no metadata unless it says so.
+ * The desktop side names each file. Here the name comes from a Unix path, and an answer with a Windows path has to bring its own.
  * `first` answers the window's question which document it was opened for. */
 export async function start(page: Page, opens: unknown[], saves: unknown[] = [], targets: unknown[] = [], first: unknown = null) {
   await page.addInitScript(({ opens, saves, targets, first }) => {
     const calls: unknown[] = ((window as any).calls = []);
-    const answer = (value: unknown) => {
+    const answer = (value: any) => {
       if (typeof value === 'string') throw value;
-      return value;
+      return value?.path ? { name: value.path.split('/').at(-1), ...value } : value;
     };
     (window as any).__TAURI_INTERNALS__ = {
       invoke: async (command: string, args: unknown) => {
