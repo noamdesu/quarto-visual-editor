@@ -204,41 +204,40 @@ fn programs_start_in_the_directory_they_are_given() {
     }
 }
 
+/// A program that starts another and then hangs. Neither may outlive the time limit.
+fn hangs_and_is_stopped(name: &str) {
+    let tmp = TempDir::new().unwrap();
+    let [started, marker] = ["started", "marker"].map(|n| tmp.path().join(n));
+    let [s, m] = [started.display(), marker.display()];
+    // Windows has no sleep: n pings take n - 1 seconds.
+    let commands = if cfg!(windows) {
+        let child = format!(r#"echo x> "{s}" & ping -n 4 127.0.0.1 > nul & echo x> "{m}""#);
+        [
+            format!(r#"start "" /b cmd /c "{child}""#),
+            "ping -n 60 127.0.0.1 > nul".into(),
+        ]
+    } else {
+        [
+            format!("(touch '{s}'; sleep 3; touch '{m}') &"),
+            "sleep 60".into(),
+        ]
+    };
+    let hang = script(&tmp.path().join(name), "quarto", &commands);
+    let start = Instant::now();
+    let limit = Duration::from_millis(1500);
+    let q = quarto::check(&configured(&hang), &Host::default(), limit);
+    assert_eq!(q.status, Status::TimedOut);
+    assert!(start.elapsed() < Duration::from_millis(2900));
+    assert!(started.exists(), "there was no child to stop");
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(!marker.exists(), "a child outlived the timeout");
+}
+
 #[test]
 fn a_hanging_version_command_is_stopped_with_what_it_started() {
     std::thread::scope(|scope| {
         for name in NAMES {
-            scope.spawn(move || {
-        let tmp = TempDir::new().unwrap();
-        let [started, marker] = ["started", "marker"].map(|n| tmp.path().join(n));
-        let [s, m] = [started.display(), marker.display()];
-        // Windows has no sleep: n pings take n - 1 seconds.
-        let commands = if cfg!(windows) {
-            [
-                format!(
-                    r#"start "" /b cmd /c "echo x> "{s}" & ping -n 4 127.0.0.1 > nul & echo x> "{m}"""#
-                ),
-                "ping -n 60 127.0.0.1 > nul".into(),
-            ]
-        } else {
-            [
-                format!("(touch '{s}'; sleep 3; touch '{m}') &"),
-                "sleep 60".into(),
-            ]
-        };
-        let hang = script(&tmp.path().join(name), "quarto", &commands);
-        let start = Instant::now();
-        let q = quarto::check(
-            &configured(&hang),
-            &Host::default(),
-            Duration::from_millis(1500),
-        );
-        assert_eq!(q.status, Status::TimedOut);
-        assert!(start.elapsed() < Duration::from_millis(2900));
-        assert!(started.exists(), "there was no child to stop");
-        std::thread::sleep(Duration::from_millis(2500));
-        assert!(!marker.exists(), "a child outlived the timeout");
-            });
+            scope.spawn(move || hangs_and_is_stopped(name));
         }
     });
     assert_eq!(PROBE_TIMEOUT, Duration::from_secs(5));

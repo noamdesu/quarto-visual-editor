@@ -37,18 +37,18 @@ Install these, and restart the terminal so that it sees them on PATH:
 
 - [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with "Desktop development with C++", then [Rust](https://rustup.rs). WebView2 comes with Windows 11.
 - [Git](https://git-scm.com/downloads/win), [Node](https://nodejs.org) and [R](https://cran.r-project.org/bin/windows/base/), then `install.packages(c("knitr", "rmarkdown"))` in R. R's installer doesn't change PATH: add its `bin` folder, such as `C:\Program Files\R\R-4.6.2\bin`.
-- The Windows zip files of Quarto 2, Pandoc, Typst and [Poppler](https://github.com/oschwartz10612/poppler-windows/releases). Unpack them and add the folders that hold `q2.exe`, `pandoc.exe`, `typst.exe` and `pdftotext.exe` to PATH. Poppler's has to come before Git's, which has another `pdftotext`.
+- The Windows zip files of Quarto 2, Pandoc, Typst and [Poppler](https://github.com/oschwartz10612/poppler-windows/releases). Unpack them and add the folders that hold `q2.exe`, `pandoc.exe`, `typst.exe` and `pdffonts.exe` to PATH.
 
 ```sh
 npm ci
 npx playwright install chromium
 ```
 
-Everything works from PowerShell or the Command Prompt. Git brings the shell that starts the two hooks.
+The commands work from PowerShell and the Command Prompt, which knows only double quotes. Git brings the shell that starts the two hooks.
 
 ### What each platform leaves out
 
-`npm run verify` ends with a list of what it did NOT RUN. The real-desktop test runs only on Linux. GitHub runs the full check on Linux and Windows, in `.github/workflows/verify.yml`, for every push.
+`npm run verify` ends with a list of what it did NOT RUN. The real-desktop test runs only on Linux. GitHub runs the same command on Linux and Windows, in `.github/workflows/verify.yml`, for every push.
 
 ## Work on it
 

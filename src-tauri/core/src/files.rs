@@ -5,6 +5,8 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use serde::{Serialize, de::DeserializeOwned};
+#[cfg(windows)]
+use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
 /// Reads one of the app's own files. A missing one means defaults. A damaged one is an error,
@@ -79,7 +81,7 @@ pub fn replace(
     Ok(())
 }
 
-/// Windows can't lock a folder, so each file has a mutex that every copy of the app knows by the same name.
+/// Windows can't lock a folder, so each file has a mutex that every copy of the app the writer runs knows by the same name.
 #[cfg(windows)]
 struct Turn(std::os::windows::io::OwnedHandle);
 
@@ -87,12 +89,14 @@ struct Turn(std::os::windows::io::OwnedHandle);
 impl Turn {
     /// Waits for the file's mutex. It also comes free when the program that holds it ends.
     fn take(target: &Path) -> Option<Self> {
-        use std::hash::{DefaultHasher, Hash, Hasher};
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
         use windows_sys::Win32::System::Threading::{CreateMutexW, INFINITE, WaitForSingleObject};
-        let mut hasher = DefaultHasher::new();
-        target.hash(&mut hasher);
-        let name = format!("Local\\quarto-visual-editor-{:x}\0", hasher.finish());
+        // A mutex's name can't hold a backslash or be as long as a path.
+        let hash = Sha256::digest(target.as_os_str().as_encoded_bytes());
+        let name = format!(
+            "Local\\quarto-visual-editor-{}\0",
+            hash.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        );
         let name: Vec<u16> = name.encode_utf16().collect();
         // SAFETY: the name ends in a null and outlives the call. The handle is checked, and nothing else owns it.
         unsafe {

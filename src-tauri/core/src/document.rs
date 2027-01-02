@@ -13,7 +13,7 @@ use crate::files;
 #[serde(rename_all = "camelCase")]
 pub struct Opened {
     pub path: PathBuf,
-    /// The file's name alone, for showing. Only this side takes paths apart.
+    /// The file's name alone, for showing. The window never works it out of the path.
     pub name: String,
     /// Everything in the file, including any byte order mark and its own line endings.
     pub text: String,

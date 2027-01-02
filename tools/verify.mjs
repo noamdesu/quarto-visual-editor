@@ -29,7 +29,7 @@ const full = {
 
 const lanes = process.argv.includes('--quick') ? quick : full;
 try {
-  programs('quarto', 'pandoc', 'typst', ...(lanes === full && desktop ? ['tauriDriver'] : []));
+  programs('quarto', 'pandoc', 'typst', ...(lanes === full ? ['poppler'] : []), ...(lanes === full && desktop ? ['tauriDriver'] : []));
 } catch (error) {
   console.error(error.message);
   process.exit(1);

@@ -19,6 +19,8 @@ const PROGRAMS = {
   quarto: { command: process.env.QVE_QUARTO || 'q2', set: 'QVE_QUARTO to Quarto 2' },
   pandoc: { command: 'pandoc', set: 'QVE_QUARTO_TOOLS to the folders holding Pandoc and Typst' },
   typst: { command: 'typst', set: 'QVE_QUARTO_TOOLS to the folders holding Pandoc and Typst' },
+  // Known by this one: Git for Windows has a `pdftotext` of its own, and puts it first on PATH in a hook.
+  poppler: { command: 'pdffonts' },
   tauriDriver: { command: process.env.TAURI_DRIVER || 'tauri-driver', set: 'TAURI_DRIVER to tauri-driver' },
 };
 
@@ -41,7 +43,7 @@ export function programs(...names) {
   const found = Object.fromEntries(names.map((name) => [name, find(PROGRAMS[name].command)]));
   const missing = names.filter((name) => !found[name]);
   if (missing.length) {
-    throw new Error(`Missing: ${missing.map((name) => `${PROGRAMS[name].command} (set ${PROGRAMS[name].set})`).join('; ')}. `
+    throw new Error(`Missing: ${missing.map((name) => `${PROGRAMS[name].command}${PROGRAMS[name].set ? ` (set ${PROGRAMS[name].set})` : ', from Poppler'}`).join('; ')}. `
       + 'Put it on PATH, or set it in .env.local. See "Set up" in README.md.');
   }
   return found;

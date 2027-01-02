@@ -36,7 +36,7 @@ export const getSettings = () => invoke<Settings>('settings_get');
 export const setQuartoPath = (path: string | null) =>
   invoke<Settings>('settings_set_quarto_path', { path });
 
-/** A file, as the desktop side names it. Nothing here takes a path apart: each system writes paths its own way. */
+/** A file, as the desktop side names it. The window never works the name out of the path: each system writes paths its own way. */
 export interface Place {
   path: string;
   /** What the writer sees of it. */
