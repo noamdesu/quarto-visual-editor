@@ -42,6 +42,9 @@ One of these anywhere, and the whole document isn't rendered.
 | `a\n---` | a paragraph and a rule |
 | `# a $x${#b}`, `# a *b*{.c}` | the attributes are the heading's. After code, a link or a span they belong to that |
 | `a\n# b\nc` | a heading between two paragraphs, unless the line is inside code or math |
+| `\| a \|\n\|---\|\n\| b \|\n# h` | a table whose last row is `# h`: a pipe table ends only at a blank line |
+| ``# a `b\nc` d`` | one heading: code that starts in it may run over its line, though other constructs may not |
+| `{dir="rtl" dir="ltr"}` | the last one counts |
 | `@a [x]{.b}` | one citation: a line ending, or `<!-- -->` in a heading, keeps the span out of it |
 | `# a #` | a heading whose text is `a #` |
 

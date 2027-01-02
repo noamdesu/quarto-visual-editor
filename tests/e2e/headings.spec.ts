@@ -6,7 +6,7 @@ const show = (page: Page, text: string, system: 'Linux x86_64' | 'Win32' | 'MacI
 const heading = (page: Page, level: number, name?: string) => canvas(page).getByRole('heading', { level, ...(name !== undefined && { name, exact: true }) });
 const style = (page: Page) => page.getByRole('combobox', { name: 'Style' });
 
-for (const [language, script, word, other, side, far] of [['Hebrew', 'he', 'כותרת', 'פסקה', 'rtl', 'ltr'], ['Arabic', 'ar', 'عنوان', 'فقرة', 'rtl', 'ltr']] as const) {
+for (const [language, script, word, other, side, far, height] of [['Hebrew', 'he', 'כותרת', 'פסקה', 'rtl', 'ltr', 1.72], ['Arabic', 'ar', 'عنوان', 'فقرة', 'rtl', 'ltr', 1.85]] as const) {
   test(`headings look like headings and are announced with their level: ${language}`, async ({ page }) => {
     await show(page, `${[1, 2, 3, 4, 5, 6].map((level) => `${'#'.repeat(level)} ${word} ${level} {#s${level}}`).join('\n\n')}\n\n${other}\n`);
     const sizes: number[] = [];
@@ -15,7 +15,9 @@ for (const [language, script, word, other, side, far] of [['Hebrew', 'he', 'כו
       await expect(heading(page, level)).toHaveCSS('direction', side);
       await expect(heading(page, level)).toHaveAttribute('data-script', script);
       await expect(heading(page, level)).toHaveJSProperty('tagName', 'P'); // After any other block, WebKitGTK's lines are off by a character.
-      const [size, weight] = await heading(page, level).evaluate((shown) => [parseFloat(getComputedStyle(shown).fontSize), Number(getComputedStyle(shown).fontWeight)]);
+      const [size, weight, leading] = await heading(page, level).evaluate((shown) => [getComputedStyle(shown)].flatMap((style) =>
+        [parseFloat(style.fontSize), Number(style.fontWeight), parseFloat(style.lineHeight) / parseFloat(style.fontSize)]));
+      expect(leading).toBeCloseTo(height, 2); // Below its own line height, the marks of a script collide.
       expect(weight).toBeGreaterThanOrEqual(600);
       sizes.push(size!);
     }
@@ -188,8 +190,14 @@ for (const [language, script, word, other, side, far] of [['Hebrew', 'he', 'כו
     await paste(cut);
     expect(await saved(page)).toContain(`${other}\n\n## ${word} {#a .b dir="ltr"}\n`);
     // From another page, where nothing vouches for the attributes.
+    await page.keyboard.press('Enter');
     await paste(`<h3 data-attributes="{=html}">${word}</h3><p>x</p>`);
-    expect(await saved(page)).not.toContain('{=html}');
+    expect(await saved(page)).toMatch(new RegExp(`### ${word}\n\nx`));
+    // The same way in works for attributes that are in order.
+    await press(page, 'KeyZ', 'z');
+    await page.keyboard.press('Enter');
+    await paste(`<h3 data-attributes="{.c}">${word}</h3><p>x</p>`);
+    expect(await saved(page)).toMatch(new RegExp(`### ${word} \\{\\.c\\}\n\nx`));
   });
 
   test(`a composition in a heading goes on, and no style is set during it: ${language}`, async ({ page }) => {
@@ -201,6 +209,8 @@ for (const [language, script, word, other, side, far] of [['Hebrew', 'he', 'כו
     await expect(heading(page, 1, word + other)).toBeVisible();
     await client.send('Input.insertText', { text: other });
     expect(await saved(page)).toBe(`# ${word}${other}\n`);
+    await menu(page, 'heading-3');
+    await expect(heading(page, 3, word + other)).toBeVisible();
   });
 }
 
@@ -209,17 +219,19 @@ test('before a document opens there is no style to choose', async ({ page }) => 
   await expect(style(page)).toBeDisabled();
 });
 
-test('the keyboard can go through the styles without leaving the list', async ({ page }) => {
-  await show(page, 'א\n');
-  await caret(page, 'א');
-  await style(page).focus();
-  // As a closed list does on Windows and Linux.
-  await style(page).evaluate((list: HTMLSelectElement) => { list.value = '1'; list.dispatchEvent(new Event('change', { bubbles: true })); });
-  await expect(heading(page, 1)).toBeVisible();
-  await expect(style(page)).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(canvas(page).locator('.ProseMirror')).toBeFocused();
-});
+for (const letter of ['א', 'أ']) {
+  test(`the keyboard can go through the styles without leaving the list: ${letter}`, async ({ page }) => {
+    await show(page, `${letter}\n`);
+    await caret(page, letter);
+    await style(page).focus();
+    // As a closed list does on Windows and Linux.
+    await style(page).evaluate((list: HTMLSelectElement) => { list.value = '1'; list.dispatchEvent(new Event('change', { bubbles: true })); });
+    await expect(heading(page, 1)).toBeVisible();
+    await expect(style(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(canvas(page).locator('.ProseMirror')).toBeFocused();
+  });
+}
 
 for (const [language, word, other] of [['Hebrew', 'כותרת', 'פסקה'], ['Arabic', 'عنوان', 'فقرة']] as const) {
   test(`a heading that is dragged elsewhere keeps its name: ${language}`, async ({ page }) => {
@@ -240,5 +252,28 @@ for (const [language, word, other] of [['Hebrew', 'כותרת', 'פסקה'], ['A
       to.dispatchEvent(new DragEvent('drop', at(to, true)));
     });
     expect(await saved(page)).toBe(`${other}\n\n## ${word} {#a .b}\n\nx\n`);
+  });
+}
+
+for (const [language, word, other] of [['Hebrew', 'כותרת', 'פסקה'], ['Arabic', 'عنوان', 'فقرة']] as const) {
+  test(`an edit elsewhere leaves names that the file has twice: ${language}`, async ({ page }) => {
+    const text = `# ${word} {#a}\n\n# {#a}\n\n${other}\n`;
+    await show(page, text);
+    await caret(page, other);
+    await page.keyboard.type('!');
+    expect(await saved(page)).toBe(text.replace(other, `${other}!`));
+  });
+
+  test(`a name that another heading took meanwhile isn't given twice: ${language}`, async ({ page }) => {
+    await show(page, `# ${word} {#a .b}\n\n${other}\n`);
+    await caret(page, word);
+    await style(page).selectOption('Normal text');
+    await canvas(page).locator('.ProseMirror').focus();
+    await caret(page, word.slice(0, 2));
+    await page.keyboard.press('Enter');
+    await style(page).selectOption('Heading 1');
+    await caret(page, word.slice(0, 2), 'before');
+    await style(page).selectOption('Heading 1');
+    expect((await saved(page)).match(/#a/g)).toHaveLength(1);
   });
 }

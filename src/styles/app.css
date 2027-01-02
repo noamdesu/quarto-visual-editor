@@ -27,7 +27,7 @@ main {
   background: var(--color-bg-surface);
   border-block-end: 1px solid var(--color-border-default);
 }
-[role='toolbar'] :is(button, select) { font-size: var(--text-sm); padding-block: var(--space-1); white-space: nowrap; }
+[role='toolbar'] :is(button, select) { min-block-size: var(--space-8); font-size: var(--text-sm); padding-block: var(--space-1); white-space: nowrap; }
 #direction { display: flex; gap: var(--space-1); }
 #direction button[aria-pressed='true'] { background: var(--color-bg-active); border-color: var(--color-accent); }
 #document-name { margin-inline-start: var(--space-2); font-weight: 600; }
@@ -95,8 +95,8 @@ p[aria-level='2'] { font-size: var(--text-h2); }
 p[aria-level='3'] { font-size: var(--text-h3); }
 p[aria-level='4'] { font-size: var(--text-h4); }
 p[aria-level='6'] { color: var(--color-text-secondary); }
-p[data-kind='paragraph'][data-script='he'] { line-height: var(--leading-prose-hebrew); }
-p[data-kind='paragraph'][data-script='ar'] { line-height: var(--leading-prose-arabic); }
+p[data-script='he'] { line-height: var(--leading-prose-hebrew); }
+p[data-script='ar'] { line-height: var(--leading-prose-arabic); }
 [data-raw] {
   font: 400 var(--text-sm) / var(--leading-code) var(--font-mono);
   background: var(--color-bg-code);

@@ -3,9 +3,9 @@ import { Extension, type Editor } from '@tiptap/core';
 import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { closeHistory, isHistoryTransaction } from '@tiptap/pm/history';
 import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
-import { isRaw, isText } from './document';
+import { isRaw, holdsText } from './document';
 import { nameOf, withoutName } from './heading';
-import { joinLines, setLevelAt } from './style';
+import { joinLines, namesIn, setLevelAt } from './style';
 
 const sources = (doc: ProseMirrorNode) => doc.children.filter(isRaw);
 
@@ -63,9 +63,6 @@ function splitHeading(editor: Editor): boolean {
   return true;
 }
 
-/** The names of the headings that have text. One whose text was cut gives its name up to where that is pasted. */
-const namesIn = (doc: ProseMirrorNode) => new Set(doc.children.flatMap((node) => (node.childCount ? nameOf(node.attrs.attributes as string | undefined) ?? [] : [])));
-
 export const editing = Extension.create({
   name: 'editing',
   // Before Tiptap's own keys.
@@ -94,20 +91,21 @@ export const editing = Extension.create({
       if (isFrontMatter(after[0]) && after[0] === transaction.doc.firstChild && !isFrontMatter(before[0])) after.shift();
       return before.length === after.length && before.every((node, i) => node.attrs.kind === after[i]!.attrs.kind);
     },
-    // However line breaks come into a heading, it stays on one line. An empty one keeps no name that another has.
-    appendTransaction(transactions, _, { doc, tr }) {
+    // However line breaks come into a heading, it stays on one line. One that was emptied keeps no name that another has.
+    appendTransaction(transactions, { doc: before }, { doc, tr }) {
       if (!transactions.some(({ docChanged }) => docChanged) || transactions.some(isHistoryTransaction)) return null;
       const places: number[] = [];
       doc.descendants((node, at) => {
         if (node.type.name === 'heading') places.push(at);
-        return !isText(node);
+        return !holdsText(node);
       });
       const names = namesIn(doc);
       for (const at of places.reverse()) {
         joinLines(tr, at);
         const { childCount, attrs } = doc.nodeAt(at)!;
         const attributes = attrs.attributes as string;
-        if (!childCount && names.has(nameOf(attributes) ?? '')) tr.setNodeAttribute(at, 'attributes', withoutName(attributes));
+        const wasEmpty = before.children.some((node) => node.type.name === 'heading' && !node.childCount && node.attrs.attributes === attributes);
+        if (!childCount && !wasEmpty && names.has(nameOf(attributes) ?? '')) tr.setNodeAttribute(at, 'attributes', withoutName(attributes));
       }
       return tr.docChanged ? tr : null;
     },

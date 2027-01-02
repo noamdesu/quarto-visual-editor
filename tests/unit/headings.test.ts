@@ -39,6 +39,8 @@ for (const [language, word, other] of [['Hebrew', 'כותרת', 'פסקה'], ['A
     test.each([
       `${word}\n===`, `${word}\n---`, `# ${word} {#x} ##`, `# ${word} {#x}{.b}`, `# ${word} {dir="rtl" .b}`, `# ${word} {.b #c}`, `# ${word} {#x-${word}}`, `# ${word} {`,
       `#${word}\n===`, `####### ${word}\n---`, `\`${word}\n# b\` c\n===`, `$$\n# ${word}\n$$`, `    # ${word}`, `# ${word} <!-- a\n\nb -->`,
+      `# ${word} \`b\nc\` d`, `| a |\n|---|\n| b |\n# ${word}`, `a | b\n---|---\n1 | 2\n# ${word}`,
+      `# ${word} {.b-c ._d}`, `# ${word} {- }`, `# ${word} {.b}\u00a0`, `# ${word} {dir="rtl" dir="ltr"}`, `- a\n  # ${word}`,
     ])('what Quarto 2 refuses or reads otherwise stays as it is written: %j', (source) => {
       expect(shown(source)).toEqual([`?${source}`]);
       expect(serialize(parse(source))).toBe(source);
@@ -48,6 +50,8 @@ for (const [language, word, other] of [['Hebrew', 'כותרת', 'פסקה'], ['A
       [`# ${word} ##`, [`1:${word} ##`]], [`# ${word} \\{.b\\}`, [`1:${word} {.b}`]], [`# 1. ${word}`, [`1:1. ${word}`]],
       [`# ${word} [b]{.c}`, [`1:${word} [b]{.c}`]], [`# ${word} [b]{.c} {.d}`, [`1:${word} [b]{.c}`]], [`# ${word} $x${'$'}{#b}`, [`1:${word} $x$`]],
       ['#', ['1:']], ['## {#x}', ['2:']],
+      [`   ## ${word} {#x}`, [`2:${word}`]], [`a\n # ${word}\nb`, ['-a', `1:${word}`, '-b']], [`- a\n\n  # ${word}`, ['?- a', `?  # ${word}`]],
+      [`# ${word}\n| a |\n|---|\n| b |`, [`1:${word}`, '?| a |\n|---|\n| b |']], [`x | y\n# ${word}`, ['-x | y', `1:${word}`]],
     ])('%s is read as Quarto 2 reads it', (source, expected) => {
       expect(shown(source)).toEqual(expected);
       expect(serialize(parse(source))).toBe(source);
@@ -73,6 +77,13 @@ describe.each([['Hebrew', 'כותרת', 'פסקה'], ['Arabic', 'عنوان', '�
     expect(opened(source).select(word).type('').saved()).toBe(`## {.b}\n\n#\n\n${other}\n`);
     expect(opened(source).select(other).type('').style(1).saved()).toBe(source.replace(`\n${other}\n`, ''));
     expect(opened(source).select(word).type(other).saved()).toBe(source.replace(word, other));
+  });
+
+  test('one that is turned back has its attributes again, unless another took its name', () => {
+    const source = `  #  ${word} {#sec-a .b}\n\n${other}\n`;
+    const file = opened(source).caret(word).style(0);
+    expect(file.saved()).toBe(`${word}\n\n${other}\n`);
+    expect(file.style(2).saved()).toMatch(new RegExp(`^ *## +${word} \\{#sec-a \\.b\\}\\n`));
   });
 
   test('a direction set on it goes with it', () => {
@@ -124,8 +135,8 @@ describe.each([['Hebrew', 'כותרת', 'פסקה'], ['Arabic', 'عنوان', '�
   });
 });
 
-test('the attributes of a heading never end up on a construct that comes to stand beside them', () => {
-  expect(edited('# א{.b}\n', ({ type }) => type('א', 'a [b]'))).toBe('# a \\[b\\] {.b}\n');
+test.each(['א', 'أ'])('the attributes of a heading never end up on a construct that comes to stand beside them: %s', (letter) => {
+  expect(edited(`# ${letter}{.b}\n`, ({ type }) => type(letter, `${letter} [b]`))).toBe(`# ${letter} \\[b\\] {.b}\n`);
 });
 
 test.each(['# א `b\n', 'أ `x`\n# h\n', 'א `\n# h\n', '$$\n# ح\n'])('many headings are read at once: %j', (lines) => {

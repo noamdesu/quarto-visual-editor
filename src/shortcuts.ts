@@ -26,15 +26,15 @@ export function onShortcut(actions: Record<string, () => void>, { edits = false 
   });
 }
 
-const partsOf = (key: string) => ({ letter: key.at(-1)!, alt: key.includes('Alt+'), shift: key.includes('Shift+') });
+const partsOf = (key: string) => ({ character: key.at(-1)!, alt: key.includes('Alt+'), shift: key.includes('Shift+') });
 export function shortcutText(key: string): string {
-  const { letter, alt, shift } = partsOf(key);
-  return isMac ? `${alt ? '⌥' : ''}${shift ? '⇧' : ''}⌘${letter}` : `Ctrl+${alt ? 'Alt+' : ''}${shift ? 'Shift+' : ''}${letter}`;
+  const { character, alt, shift } = partsOf(key);
+  return isMac ? `${alt ? '⌥' : ''}${shift ? '⇧' : ''}⌘${character}` : `Ctrl+${alt ? 'Alt+' : ''}${shift ? 'Shift+' : ''}${character}`;
 }
 /** The same as `aria-keyshortcuts` has it. */
 export function shortcutName(key: string): string {
-  const { letter, alt, shift } = partsOf(key);
-  return `${isMac ? 'Meta' : 'Control'}+${alt ? 'Alt+' : ''}${shift ? 'Shift+' : ''}${letter}`;
+  const { character, alt, shift } = partsOf(key);
+  return `${isMac ? 'Meta' : 'Control'}+${alt ? 'Alt+' : ''}${shift ? 'Shift+' : ''}${character}`;
 }
 
 /** Tells what a button's shortcut is, in the way of this system. `key` is as in `onShortcut`. */

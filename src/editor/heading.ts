@@ -11,11 +11,13 @@ export interface Heading {
   attributes: string;
 }
 
-const NAME = String.raw`[A-Za-z_][\w.-]*`;
+const NAME = String.raw`[A-Za-z][\w.-]*`;
 /** Quarto 2 refuses a list in another order, and most of what has other characters. */
 const ATTRIBUTES = new RegExp(
-  String.raw`^\{[ \t]*(?:-|(?:#\w[\w.-]*(?=[ \t}])[ \t]*)?(?:\.${NAME}[ \t]*)*(?:${NAME}[ \t]*=[ \t]*(?:"[^"{}]*"|'[^'{}]*'|[\w.%-]+)(?=[ \t}])[ \t]*)*)[ \t]*\}$`);
-export const isAttributes = (text: string): boolean => ATTRIBUTES.test(text);
+  String.raw`^\{[ \t]*(?:-(?=\})|(?:#\w[\w.-]*(?=[ \t}])[ \t]*)?(?:\.${NAME}[ \t]*)*(?:${NAME}[ \t]*=[ \t]*(?:"[^"{}]*"|'[^'{}]*'|[\w.%-]+)(?=[ \t}])[ \t]*)*)[ \t]*\}$`);
+/** Quarto 2 takes the last of two directions, which would be easy to get wrong. */
+const TWO_DIRECTIONS = /[\s{]dir[ \t]*=.*\sdir[ \t]*=/;
+export const isAttributes = (text: string): boolean => ATTRIBUTES.test(text) && !TWO_DIRECTIONS.test(text);
 
 const ID = /^\{[ \t]*#([\w.-]+)[ \t]*/;
 /** What a link calls a heading by, without its `#`. */
@@ -40,7 +42,7 @@ export function headingIn(line: string): Heading | undefined {
     let at = 0;
     for (const part of readInline(text)) {
       if (part.source === '{' || part.source === '}') {
-        attributes = text.slice(at).trimEnd();
+        attributes = text.slice(at).replace(/[ \t]+$/, '');
         if (!isAttributes(attributes)) return undefined;
         text = text.slice(0, at);
         break;

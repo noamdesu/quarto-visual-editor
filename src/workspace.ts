@@ -134,8 +134,9 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     focusText();
   }
   /** Makes what is selected a heading of a level, or with 0 a paragraph. */
+  const setStyle = (level: number) => format((state) => setLevel(state, level));
   function style(level: number): void {
-    format((state) => setLevel(state, level));
+    setStyle(level);
     focusText();
   }
   // With the keyboard, the arrow keys may change a closed list at each step. The focus stays there until Enter or Escape.
@@ -146,7 +147,7 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     if (key === 'Escape') focusText();
   });
   ui.style.addEventListener('change', () => {
-    format((state) => setLevel(state, Number(ui.style.value)));
+    setStyle(Number(ui.style.value));
     // Where nothing could be changed, the list shows again what is there.
     if (file) showFormat(file.editor);
     if (byPointer) focusText();

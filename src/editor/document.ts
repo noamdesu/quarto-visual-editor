@@ -4,7 +4,7 @@
  */
 import { getSchema, Mark, Node, type Extensions } from '@tiptap/core';
 import type { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
-import { scan, shownSource, type Block, type BlockKind } from './blocks';
+import { isTextKind, scan, shownSource, type Block, type BlockKind } from './blocks';
 import { explicitDirection } from './direction';
 import { isAttributes } from './heading';
 import { constructDirection, readInline, type MarkName, type Part } from './inline';
@@ -47,7 +47,11 @@ export const extensions: Extensions = [
     content: '(text | protected)*',
     marks: '_',
     whitespace: 'pre',
-    addAttributes: () => ({ direction: DIRECTION }),
+    addAttributes: () => ({
+      direction: DIRECTION,
+      // Those of the heading it was. They aren't saved, and count again once it is turned back.
+      attributes: { default: '', rendered: false },
+    }),
     // Raw blocks are copied as `pre`, and pasted into prose as text with its line breaks.
     parseHTML: () => [{ tag: 'p' }, { tag: 'pre', preserveWhitespace: 'full' }],
     // `directions` puts the real direction in place of `auto`, which is for text copied elsewhere.
@@ -126,7 +130,7 @@ export const extensions: Extensions = [
 ];
 
 /** Whether a block holds text that is edited as such: a paragraph or a heading. */
-export const isText = (node: ProseMirrorNode | null | undefined): boolean => node?.type.name === 'paragraph' || node?.type.name === 'heading';
+export const holdsText = (node: ProseMirrorNode | null | undefined): boolean => isTextKind(node?.type.name);
 export const isRaw = (node: ProseMirrorNode | null | undefined): boolean => node?.type.name === 'source';
 
 const schema = getSchema(extensions);
