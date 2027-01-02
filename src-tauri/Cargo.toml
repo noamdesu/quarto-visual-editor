@@ -9,26 +9,26 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 qve-core = { path = "core" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 
-# Only the desktop test on macOS uses these, where no driver comes with the system.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = { version = "0.6", optional = true }
-objc2-app-kit = { version = "0.3", optional = true, default-features = false, features = [
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
     "NSApplication",
-    "NSEvent",
-    "NSGraphicsContext",
     "NSResponder",
-    "NSWindow",
 ] }
+# Only the desktop test uses these, because no driver comes with macOS.
 objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
     "std",
+    "NSAppleEventDescriptor",
     "NSGeometry",
     "NSProcessInfo",
     "NSString",
+    "NSURL",
 ] }
 tauri-plugin-wdio-webdriver = { version = "2", optional = true }
 
@@ -36,8 +36,11 @@ tauri-plugin-wdio-webdriver = { version = "2", optional = true }
 custom-protocol = ["tauri/custom-protocol"]
 # What lets the desktop test control the app. It doesn't compile in a release build.
 desktop-test = [
-    "dep:objc2",
-    "dep:objc2-app-kit",
     "dep:objc2-foundation",
+    "objc2-app-kit/NSEvent",
+    "objc2-app-kit/NSGraphicsContext",
+    "objc2-app-kit/NSMenu",
+    "objc2-app-kit/NSMenuItem",
+    "objc2-app-kit/NSWindow",
     "dep:tauri-plugin-wdio-webdriver",
 ]

@@ -1,7 +1,7 @@
 # quarto-visual-editor
 A visual editor for Quarto documents targeting qualitative and mixed-methods scholars. RTL-first, citation-centric, Typst-backed PDF output. MIT licensed.
 
-**Status:** M1 is built and waiting for review; the results are in [docs/verification/m1.md](docs/verification/m1.md). It checks your environment, creates and opens `.qmd` files, and lets you edit them, changing only the lines you touch. Plain paragraphs are edited as text. Everything else is a raw block, edited as its source, with a warning if it is broken. Every edit can be undone and redone. A file changed outside the editor is not overwritten: you choose which version to keep, or compare them first. Each paragraph takes its direction from its first letter, unless you or the file set one: Ctrl+Shift+D sets right-to-left and Ctrl+Shift+A left-to-right for the selected paragraphs or phrase, and Auto takes it away again. The document's language can be set to Hebrew or Arabic. Files named on the command line each open in a window, and a window with unsaved changes asks before it closes. The app keeps a record of the files it saved in its data folder, never in the files. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
+**Status:** M1 is built and waiting for review; the results are in [docs/verification/m1.md](docs/verification/m1.md). It checks your environment, creates and opens `.qmd` files, and lets you edit them, changing only the lines you touch. Plain paragraphs are edited as text. Everything else is a raw block, edited as its source, with a warning if it is broken. Every edit can be undone and redone. A file changed outside the editor is not overwritten: you choose which version to keep, or compare them first. Each paragraph takes its direction from its first letter, unless you or the file set one: Ctrl+Shift+D sets right-to-left and Ctrl+Shift+A left-to-right (Cmd on macOS) for the selected paragraphs or phrase, and Auto takes it away again. The document's language can be set to Hebrew or Arabic. Files named on the command line each open in a window, and so do those opened from the file manager. A window with unsaved changes asks before it closes, and quitting asks in every window before any of them closes. The app has the menus and shortcuts of its system. The app keeps a record of the files it saved in its data folder, never in the files. The plan is in [docs/spec/milestones.md](docs/spec/milestones.md).
 
 ## Set up
 
@@ -17,7 +17,7 @@ The commands under "Work on it" are the same everywhere.
 ```sh
 sudo dnf install rust cargo clippy rustfmt webkit2gtk4.1-devel openssl-devel \
   libappindicator-gtk3-devel librsvg2-devel libxdo-devel gcc gcc-c++ make file \
-  xorg-x11-server-Xvfb webkitgtk6.0 poppler-utils
+  xorg-x11-server-Xvfb libXtst webkitgtk6.0 poppler-utils
 cargo install tauri-driver --version '^2' --locked
 npm ci
 npx playwright install chromium

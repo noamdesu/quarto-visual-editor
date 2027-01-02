@@ -9,7 +9,9 @@ fn main() {
         "settings_set_quarto_path",
         "window_close",
         "window_open",
+        "window_quit",
         "window_ready",
+        "window_text_menu",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("tauri build script failed");

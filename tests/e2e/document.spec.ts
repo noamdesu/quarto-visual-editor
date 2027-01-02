@@ -236,7 +236,7 @@ for (const { language, word, typed, prose } of raws) {
     await page.keyboard.press('Delete');
     await page.keyboard.type('z');
     await expect(canvas(page).locator('[data-raw]')).toHaveText(`z- ${word}\n- b`);
-    await page.keyboard.press('ControlOrMeta+Enter');
+    await page.keyboard.press('Control+Enter');
     await page.keyboard.type('new');
     expect(await saved(page)).toBe(`${prose}y\n\nz- ${word}\n- b\n\nnew\n`);
     // The whole way back: an empty paragraph goes, and the caret lands in the block.
@@ -388,7 +388,7 @@ for (const { language, z, y, text, word, typed } of undos) {
       expect(await again()).toBe(true);
       await expect(unsaved(page)).toBeVisible();
       expect(await beforeCaret(page)).toBe(place + typed);
-      await undo(page, { ctrlKey: false, metaKey: true });
+      await undo(page);
       await expect(unsaved(page)).toBeHidden();
     }
     await redo(page);

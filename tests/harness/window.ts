@@ -6,9 +6,11 @@ interface Call { command: string; args: any }
 
 /** Mocked IPC: each open, save and choice of where to save takes the next answer. A string is a refusal, null a cancelled dialog. An opened file inherits no metadata unless it says so.
  * The desktop side names each file. Here the name comes from a Unix path, and an answer with a Windows path has to bring its own.
- * `first` answers the window's question which document it was opened for. */
-export async function start(page: Page, opens: unknown[], saves: unknown[] = [], targets: unknown[] = [], first: unknown = null) {
-  await page.addInitScript(({ opens, saves, targets, first }) => {
+ * `first` answers the window's question which document it was opened for. `system` is the one the window believes it runs on. */
+export async function start(page: Page, opens: unknown[], saves: unknown[] = [], targets: unknown[] = [], first: unknown = null, system: 'Linux x86_64' | 'Win32' | 'MacIntel' = 'Linux x86_64') {
+  await page.addInitScript(({ opens, saves, targets, first, system }) => {
+    // Shortcuts differ by system, and the tests run on all of them.
+    Object.defineProperty(navigator, 'platform', { value: system });
     const calls: unknown[] = ((window as any).calls = []);
     const answer = (value: any) => {
       if (typeof value === 'string') throw value;
@@ -27,7 +29,7 @@ export async function start(page: Page, opens: unknown[], saves: unknown[] = [],
         return opened && { projectMetadata: [], ...opened };
       },
     };
-  }, { opens, saves, targets, first });
+  }, { opens, saves, targets, first, system });
   await page.goto('/');
 }
 export const calls = (page: Page): Promise<Call[]> => page.evaluate(() => (window as any).calls);
@@ -45,6 +47,10 @@ export const fixture = (name: string) => readFileSync(`fixtures/corpus/${name}.q
 
 /** What the desktop side does when the user closes the window. */
 export const close = (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event('close-requested')));
+/** What the desktop side does when the user chooses a command in the system's menu. */
+export const menu = (page: Page, command: string) => page.evaluate((detail) => void window.dispatchEvent(new CustomEvent('menu', { detail })), command);
+/** What it does when the user quits the app: it asks each window, and again after any of them had a question. */
+export const quit = (page: Page, attempt: number) => page.evaluate((detail) => void window.dispatchEvent(new CustomEvent('quit-requested', { detail })), attempt);
 export const closed = async (page: Page) => (await calls(page)).some(({ command }) => command === 'window_close');
 
 /** Puts the caret beside `word` in the document, as a click there does. */

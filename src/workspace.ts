@@ -11,7 +11,7 @@ import { directionSet, setDirection } from './editor/override';
 import { addLanguage, languageProblem, type Language } from './editor/language';
 import { rawBlocks } from './editor/raw';
 import { warnings } from './editor/warnings';
-import { chooseSaveTarget, closeWindow, openDocument, readAgain, saveDocument, windowReady, type OpenedDocument, type Place } from './ipc';
+import { answerQuit, chooseSaveTarget, closeWindow, openDocument, readAgain, saveDocument, windowReady, type OpenedDocument, type Place } from './ipc';
 import { leaving } from './leaving';
 import { isUnsaved, SAVED, textOf, type OpenFile } from './open-file';
 import { pathText } from './path-text';
@@ -44,10 +44,11 @@ function explain(message: string): (string | HTMLElement)[] {
 const LANGUAGES: { id: Language; label: string }[] = [{ id: 'he', label: 'Hebrew' }, { id: 'ar', label: 'Arabic' }];
 
 /** The one open document: creating, opening, saving and closing it, setting its language and directions, and undoing and redoing its edits. */
-export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open' | 'save' | 'saveAs' | 'setLanguage' | 'close' | 'undo' | 'redo', () => void> & { direct: (direction: BlockDirection) => void } {
+export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open' | 'save' | 'saveAs' | 'setLanguage' | 'close' | 'undo' | 'redo', () => void> & { direct: (direction: BlockDirection) => void; quit: (attempt: number) => void } {
   let file: OpenFile | undefined;
   let busy = false;
-  let closing = false;
+  /** Closing or quitting, asked for while something else was under way. */
+  let next: (() => Promise<string>) | undefined;
 
   /** One action at a time, so a save can't overlap an open or another save. */
   async function run(action: () => Promise<string>): Promise<void> {
@@ -62,8 +63,16 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     } finally {
       busy = false;
     }
-    // The user closed the window meanwhile.
-    if (closing) await close();
+    if (next) await runNext(next);
+  }
+
+  /** Runs an action now, or after the one under way. */
+  async function runNext(action: () => Promise<string>): Promise<void> {
+    next = action;
+    await run(() => {
+      next = undefined;
+      return action();
+    });
   }
 
   function showUnsaved(): void {
@@ -254,25 +263,43 @@ export function mountWorkspace(ui: Surfaces): Record<'start' | 'create' | 'open'
     return `Language set to ${language.label}`;
   });
 
-  /** If something else is under way, the window closes after it. An open question has to be answered first. */
+  /** An open question has to be answered first. */
   async function close(): Promise<void> {
-    if (isAsking()) return;
-    closing = true;
-    await run(async () => {
-      closing = false;
+    if (isAsking() || next) return;
+    await runNext(async () => {
       const stay = await leaving('closing', () => file, saveFile)();
       if (stay === undefined) await closeWindow();
       return stay ?? '';
     });
   }
 
+  /** The user's present attempt to quit. What was discarded for it isn't asked about again. */
+  let quitting: { attempt: number; reasonToStay: () => Promise<string | undefined> } | undefined;
+
+  /** Says whether the app may quit. The window stays: another one may still keep the app. */
+  async function quit(attempt: number): Promise<void> {
+    if (isAsking()) return void await answerQuit('stay');
+    await runNext(async () => {
+      if (quitting?.attempt !== attempt) {
+        quitting = { attempt, reasonToStay: leaving('quitting', () => file, saveFile, () => answerQuit('asking')) };
+      }
+      let stay: string | undefined = '';
+      try {
+        stay = await quitting.reasonToStay();
+      } finally {
+        await answerQuit(stay === undefined ? 'ready' : 'stay');
+      }
+      return stay ?? '';
+    });
+  }
+
   const travel = (command: typeof undo) => {
     // Back to the text, where the caret now is.
-    if (file && command(file.editor.state, file.editor.view.dispatch)) file.editor.view.focus();
+    if (file && !file.editor.view.composing && command(file.editor.state, file.editor.view.dispatch)) file.editor.view.focus();
   };
 
   return {
-    start: () => void start(), close: () => void close(),
+    start: () => void start(), close: () => void close(), quit: (attempt) => void quit(attempt),
     create: () => void create(), open: () => void open(), save: () => void save(), saveAs: () => void saveAs(), setLanguage: () => void setLanguage(),
     undo: () => travel(undo), redo: () => travel(redo), direct,
   };

@@ -70,9 +70,9 @@ function environment(home, tools) {
 /** The keys of WebDriver that the tests press on macOS, as AppKit has them: characters, key code and flags. */
 const MAC_KEYS = {
   [KEYS.backspace]: ['\x7f', 51], [KEYS.escape]: ['\x1b', 53], [KEYS.left]: ['\uf702', 123, 0xa00000],
-  a: ['a', 0], s: ['s', 1], d: ['d', 2], z: ['z', 6], y: ['y', 16], o: ['o', 31], n: ['n', 45],
+  a: ['a', 0], s: ['s', 1], d: ['d', 2], z: ['z', 6], y: ['y', 16], o: ['o', 31], n: ['n', 45], q: ['q', 12],
 };
-const [MAC_SHIFT, MAC_CONTROL, MAC_COMMAND] = [0x20000, 0x40000, 0x100000];
+const [MAC_SHIFT, MAC_COMMAND] = [0x20000, 0x100000];
 
 /** Windows and macOS have no variables for the folders in which an app keeps its data and settings. The test build has one. */
 const testFolder = (home) => ({ variables: { QVE_TEST_FOLDER: join(home, 'app') }, data: join(home, 'app', 'data') });
@@ -82,9 +82,9 @@ async function controlMac(home, env, port) {
   return {
     data,
     stop: async () => {},
-    open: async (files) => {
+    open: async (files, more = {}) => {
       // Paths on the app's command line start in `home`.
-      const app = spawn(APP, files, { cwd: home, env: { ...env, ...variables, TAURI_WEBDRIVER_PORT: `${port}` }, stdio: ['pipe', 'inherit', 'inherit'] });
+      const app = spawn(APP, files, { cwd: home, env: { ...env, ...variables, ...more, TAURI_WEBDRIVER_PORT: `${port}` }, stdio: ['pipe', 'inherit', 'inherit'] });
       const request = await session(port, {}, app);
       const act = (action) => new Promise((done) => app.stdin.write(`${JSON.stringify(action)}\n`, done));
       const press = async (key, held = 0) => {
@@ -95,10 +95,12 @@ async function controlMac(home, env, port) {
       return {
         request,
         type: async (characters) => { for (const character of characters) await press(character); },
-        // With Shift it is Ctrl, as the buttons say: macOS keeps Cmd+Shift+A for Terminal, until #20 chooses another.
-        shortcut: (key, shift) => press(key, shift ? MAC_CONTROL | MAC_SHIFT : MAC_COMMAND),
+        shortcut: (key, shift) => press(key, shift ? MAC_COMMAND | MAC_SHIFT : MAC_COMMAND),
         windows: () => request('GET', '/window/handles'),
         close: (window) => act({ window, close: true }),
+        quit: () => press('q', MAC_COMMAND),
+        choose: async (...titles) => act({ window: await request('GET', '/window'), choose: titles }),
+        openFiles: (paths) => act({ open: paths }),
         running: () => app.exitCode === null,
         end: () => stop(app),
       };
@@ -125,7 +127,13 @@ const keyboard = (request) => {
 };
 const nativeWindows = (closer, pid, extra = {}) => {
   const run = (...args) => execFileSync(closer, [`${pid}`, ...args], { encoding: 'utf8', env: { ...process.env, ...extra } });
-  return { windows: async () => run().split(/\s+/).filter(Boolean), close: async (window) => void run(window) };
+  const windows = async () => run().split(/\s+/).filter(Boolean);
+  return {
+    windows,
+    close: async (window) => void run(window),
+    // In any window: the menu of each quits the whole app.
+    quit: async () => void run((await windows())[0], ...(system === 'win32' ? ['File', 'Exit'] : ['Ctrl+Q'])),
+  };
 };
 
 async function controlWindows(home, env, port) {
@@ -135,13 +143,13 @@ async function controlWindows(home, env, port) {
   return {
     data,
     stop: () => stop(driver),
-    open: async (files) => {
+    open: async (files, more = {}) => {
       const debugging = await freePort();
       const argument = `--remote-debugging-port=${debugging}`;
       const app = spawn(APP, files, {
         cwd: home,
         env: {
-          ...env, ...variables,
+          ...env, ...variables, ...more,
           // The second is WebView2's own, which an ordinary build has to refuse. Run as administrator, every build does.
           QVE_TEST_BROWSER_ARGUMENTS: argument,
           WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: argument,
@@ -182,7 +190,7 @@ async function controlLinux(home, env, port) {
         process.kill(-driver.pid);
       } catch { /* It ended by itself, and what went wrong is thrown already. */ }
     },
-    open: async (files) => {
+    open: async (files, more = {}) => {
       const find = () => execFileSync('pgrep', ['-nf', `^${APP}`], { encoding: 'utf8' }).trim();
       // How long the app was up, for telling one that refuses control from one that crashed.
       let seconds = 0;
@@ -204,10 +212,14 @@ async function controlLinux(home, env, port) {
 }
 
 /**
- * Starts whatever controls the app on this system. `open` then starts the app with files on its command line, and gives:
+ * Starts whatever controls the app on this system. `open` then starts the app with files on its command line, and on macOS and
+ * Windows with more variables, and gives:
  * - `request`: a WebDriver request, its path starting after the session
  * - `type` and `shortcut`: real keys, the second with Ctrl or Cmd
  * - `windows` and `close`: the system's windows, and the close button of one
+ * - `quit`: Quit in the system's menu, or its shortcut
+ * - `choose`: a command in the system's menu, by its titles. macOS only
+ * - `openFiles`: opens files as Finder does while the app runs. macOS only: elsewhere a file manager names them on the command line
  * - `running`: whether the app still is
  * - `end`: closes the app, if it is still there
  *

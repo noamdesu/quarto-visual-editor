@@ -21,6 +21,11 @@ pub fn folders() -> Option<(PathBuf, PathBuf)> {
     Some((folder.join("data"), folder.join("config")))
 }
 
+/// Lets the page be reloaded and left after all, so that the test can see that its attempts at it work.
+pub fn may_navigate() -> bool {
+    std::env::var_os("QVE_TEST_MAY_NAVIGATE").is_some()
+}
+
 /// Opens the port through which Edge's driver controls WebView2, for every window. WebView2 has a variable for
 /// this, but an app that runs as administrator, as on GitHub, ignores it.
 pub fn with_browser_arguments(mut context: tauri::Context) -> tauri::Context {
@@ -51,16 +56,22 @@ pub fn attach(builder: Builder<Wry>) -> Builder<Wry> {
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2::{MainThreadMarker, msg_send};
-    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
-    use objc2_foundation::{NSPoint, NSProcessInfo, NSString};
+    use objc2_app_kit::{
+        NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSWindow,
+    };
+    use objc2_foundation::{
+        NSAppleEventDescriptor, NSAppleEventSendOptions, NSPoint, NSProcessInfo, NSString, NSURL,
+    };
     use serde_json::Value;
     use tauri::plugin::{Builder, TauriPlugin};
     use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
     /// Reads one action from each line of standard input, as JSON:
-    /// `{"window": label, "close": true}` or `{"window": label, "key": {"characters", "code", "flags"}}`.
+    /// `{"window": label, "close": true}`, `{"window": label, "key": {"characters", "code", "flags"}}`,
+    /// `{"window": label, "choose": [menu, item]}`, or `{"open": [paths]}`, as Finder does.
     pub fn input() -> TauriPlugin<Wry> {
         Builder::new("desktop-test-input")
             .setup(|app, _| {
@@ -95,6 +106,9 @@ mod macos {
     }
 
     fn act(app: &AppHandle, action: Value) {
+        if let Some(paths) = action["open"].as_array() {
+            return open(&paths.iter().filter_map(Value::as_str).collect::<Vec<_>>());
+        }
         let label = action["window"].as_str().expect("a window");
         let Some(window) = app.get_webview_window(label) else {
             eprintln!("no window {label} for {action}");
@@ -110,6 +124,11 @@ mod macos {
         let window = unsafe { &*window.ns_window().expect("a window").cast::<NSWindow>() };
         if action["close"] == true {
             return window.performClose(None);
+        }
+        if let Some(titles) = action["choose"].as_array() {
+            window.makeKeyAndOrderFront(None);
+            let titles: Vec<&str> = titles.iter().map(|title| title.as_str().unwrap()).collect();
+            return choose(main, &titles);
         }
         let key = &action["key"];
         let characters = NSString::from_str(key["characters"].as_str().expect("characters"));
@@ -131,5 +150,47 @@ mod macos {
             // As from the keyboard: menus and the input method see it before the page does.
             NSApplication::sharedApplication(main).sendEvent(&event);
         }
+    }
+    /// Chooses an item as a click on it does, by the titles that lead to it.
+    fn choose(main: MainThreadMarker, titles: &[&str]) {
+        let mut menu: Option<Retained<NSMenu>> = NSApplication::sharedApplication(main).mainMenu();
+        for (i, title) in titles.iter().enumerate() {
+            let here = menu.take().expect("a menu");
+            let at = here.indexOfItemWithTitle(&NSString::from_str(title));
+            assert!(at >= 0, "no {title} in the menu");
+            if i + 1 == titles.len() {
+                return here.performActionForItemAtIndex(at);
+            }
+            menu = here.itemAtIndex(at).and_then(|item| item.submenu());
+        }
+    }
+
+    /// Sends the app the event with which the system hands it files from Finder.
+    fn open(paths: &[&str]) {
+        const fn code(name: &[u8; 4]) -> u32 {
+            u32::from_be_bytes(*name)
+        }
+        let files = NSAppleEventDescriptor::listDescriptor();
+        for path in paths {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+            let file = NSAppleEventDescriptor::descriptorWithFileURL(&url);
+            files.insertDescriptor_atIndex(&file, 0); // 0 means at the end.
+        }
+        // SAFETY: the types are those of the method: two codes, an object, a 16-bit and a 32-bit number. -1 asks for a new id.
+        let event: Retained<NSAppleEventDescriptor> = unsafe {
+            msg_send![
+                objc2::class!(NSAppleEventDescriptor),
+                appleEventWithEventClass: code(b"aevt"),
+                eventID: code(b"odoc"),
+                targetDescriptor: &*NSAppleEventDescriptor::currentProcessDescriptor(),
+                returnID: -1i16,
+                transactionID: 0i32,
+            ]
+        };
+        // SAFETY: as above: an object and a code.
+        let _: () =
+            unsafe { msg_send![&*event, setParamDescriptor: &*files, forKeyword: code(b"----")] };
+        // An app that sends itself an event is told that it timed out, though it arrives. The test sees the files open.
+        let _ = event.sendEventWithOptions_timeout_error(NSAppleEventSendOptions::NoReply, 1.0);
     }
 }

@@ -12,7 +12,7 @@
     "test:unit": "vitest run",
     "test:fuzz": "node tools/fuzz.mjs",
     "test:e2e": "playwright test",
-    "test:desktop": "npm run -s build && cargo build --quiet --locked --package quarto-visual-editor --features custom-protocol,desktop-test && node tests/desktop/smoke.mjs",
+    "test:desktop": "npm run -s build && cargo build --quiet --locked --package quarto-visual-editor --features custom-protocol,desktop-test && node tests/desktop/smoke.mjs && node tests/desktop/system.mjs",
     "test:render": "node tools/render-fixtures.mjs",
     "quarto-read": "node tools/quarto-read.mjs",
     "licenses": "node tools/license-scan.mjs",

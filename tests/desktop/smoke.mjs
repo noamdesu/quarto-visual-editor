@@ -135,8 +135,8 @@ try {
       await savesAs(edited);
       // However many steps the typing became, undo leads back to the same bytes, and redo to the edited ones.
       const after = await shown();
-      for (const [key, goal, bytes] of [['z', before, original], ['y', after, edited]]) {
-        await until(`${key} to finish`, async () => (await shown()) === goal || void await shortcut(key));
+      for (const [again, goal, bytes] of [[false, before, original], [true, after, edited]]) {
+        await until(again ? 'redo' : 'undo', async () => (await shown()) === goal || void await shortcut('z', again));
         await savesAs(bytes);
       }
     }

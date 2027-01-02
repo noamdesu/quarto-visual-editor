@@ -79,3 +79,10 @@ export const windowReady = () => invoke<OpenedDocument | null>('window_ready');
 export const openWindow = () => invoke<null>('window_open');
 /** Closes this window without asking. */
 export const closeWindow = () => invoke<null>('window_close');
+/**
+ * Answers `quit-requested`. `asking`: this window has a question for the user first, and its answer follows.
+ * `ready`: nothing here would be lost. `stay`: the app goes on.
+ */
+export const answerQuit = (answer: 'asking' | 'ready' | 'stay') => invoke<null>('window_quit', { answer });
+/** Shows the system's menu for text at the pointer: Cut, Copy, Paste and Select All. */
+export const showTextMenu = () => invoke<null>('window_text_menu');
