@@ -175,7 +175,7 @@ for (const language of ['he', 'ar']) {
     await start(page, [{ path: '/a.qmd', text, hash: 'one' }], [{ hash: 'two' }]);
     await page.getByRole('button', { name: 'Open' }).click();
     await canvas(page).locator('p[data-kind=paragraph]').first().click();
-    await page.keyboard.press('Control+A');
+    await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.press('Backspace');
     await page.keyboard.type('x');
     await expect(canvas(page).locator('[data-raw]')).toHaveCount(4);
@@ -236,7 +236,7 @@ for (const { language, word, typed, prose } of raws) {
     await page.keyboard.press('Delete');
     await page.keyboard.type('z');
     await expect(canvas(page).locator('[data-raw]')).toHaveText(`z- ${word}\n- b`);
-    await page.keyboard.press('Control+Enter');
+    await page.keyboard.press('ControlOrMeta+Enter');
     await page.keyboard.type('new');
     expect(await saved(page)).toBe(`${prose}y\n\nz- ${word}\n- b\n\nnew\n`);
     // The whole way back: an empty paragraph goes, and the caret lands in the block.
@@ -293,7 +293,7 @@ for (const { language, word, typed, prose } of raws) {
     await page.keyboard.type('x');
     await expect(canvas(page).locator('[data-raw]').nth(1)).toHaveText(`x::: {.note}\n${word}\n\nend`);
     await page.keyboard.press('Backspace');
-    await page.keyboard.press('Control+End');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
     await page.keyboard.press('Enter');
     await page.keyboard.type(':::');
     await expect(list.getByRole('button')).toHaveCount(1);
@@ -343,7 +343,8 @@ for (const { language, word, typed, prose } of raws) {
     await canvas(page).locator('p[data-kind=paragraph]').click({ clickCount: 3 });
     await page.mouse.move(from!.x + 10, from!.y + 10);
     await page.mouse.down();
-    // A drag starts only after a few small moves.
+    // A drag starts only after a few small moves, and on macOS only once the button has been held for a moment.
+    if (process.platform === 'darwin') await page.waitForTimeout(300);
     await page.mouse.move(from!.x + 20, from!.y + 20, { steps: 3 });
     await page.mouse.move(to!.x + 60, to!.y + to!.height - 20, { steps: 5 });
     await page.mouse.up();

@@ -2,7 +2,7 @@
 // Quarto 2's failures block. Quarto 1 (QVE_QUARTO1) is reported for comparison, never blocking.
 import { execFile } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isSupported, MINIMUM } from './quarto-version.mjs';
 import { env as toolEnv, programs } from './toolchain.mjs';
@@ -43,7 +43,9 @@ const FIXTURES = [
     pages: ['612 x 792', '792 x 612', '612 x 792'] },
 ];
 
-async function render(binary, base, out, fixture) {
+const FONTS = resolve('src-tauri/resources/fonts');
+
+async function render(binary, base, out, fixture, isQuarto2) {
   const [dir, name] = fixture.file.split('/');
   const cwd = join(out, name);
   rmSync(cwd, { recursive: true, force: true });
@@ -55,15 +57,15 @@ async function render(binary, base, out, fixture) {
   // pre-quarto: later on, Quarto 2 has already turned citations into plain text.
   const filters = yaml.includes('\nfilters:\n') ? '' : 'filters:\n';
   writeFileSync(qmd, `---\n${yaml}${filters}  - path: rtl.lua\n    at: pre-quarto\n---\n${body}`);
-  const env = {
-    ...base,
-    TYPST_FONT_PATHS: resolve('src-tauri/resources/fonts'),
-  };
+  // Quarto 2 gives Typst a --font-path of its own, which makes Typst ignore TYPST_FONT_PATHS. Its `font-paths` takes a
+  // leading slash to mean the project, so the path has to be relative.
+  const env = isQuarto2 ? base : { ...base, TYPST_FONT_PATHS: FONTS };
+  const fontArgs = isQuarto2 ? ['-M', `font-paths:${relative(cwd, FONTS)}`] : [];
   const problems = [];
   const notes = [];
   let log;
   try {
-    const { stdout, stderr } = await exec(binary, ['render', `${name}.qmd`, '--to', 'typst'], { cwd, env, timeout: 50_000 });
+    const { stdout, stderr } = await exec(binary, ['render', `${name}.qmd`, '--to', 'typst', ...fontArgs], { cwd, env, timeout: 50_000 });
     log = stdout + stderr;
   } catch (error) {
     return { problems: [`render failed: ${`${error.stderr || error.message}`.trim().slice(-300)}`], notes };
@@ -124,7 +126,7 @@ async function lane(label, binary, base, blocking) {
     console.log(`${label}: ${binary} is ${stdout.trim()}, but ${MINIMUM} or later is required. Set QVE_QUARTO.`);
     return false;
   }
-  const results = await Promise.all(FIXTURES.map((f) => render(binary, base, join('.verify', label), f)));
+  const results = await Promise.all(FIXTURES.map((f) => render(binary, base, join('.verify', label), f, blocking)));
   console.log(`${label}: ${stdout.trim()}${blocking ? '' : ' (non-blocking)'}`);
   results.forEach(({ problems, notes }, i) => {
     console.log(`  ${problems.length ? 'FAIL' : 'ok  '} ${FIXTURES[i].file}`);

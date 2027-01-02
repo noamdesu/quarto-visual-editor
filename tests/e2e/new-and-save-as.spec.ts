@@ -182,7 +182,7 @@ for (const { language, label, name, word, n, s } of cases) {
     expect(await saved(page)).toBe(expected);
     // The added block is held like any other.
     await caret(page, '2024');
-    await page.keyboard.press('Control+A');
+    await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.press('Backspace');
     await expect(canvas(page).locator('[data-raw]')).toHaveCount(1);
   });
